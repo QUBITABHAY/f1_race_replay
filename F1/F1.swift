@@ -1,0 +1,382 @@
+//
+//  F1.swift
+//  F1
+//
+//  Created by Abhay Pratap Yadav on 28/03/26.
+//
+
+import ScreenSaver
+import Cocoa
+
+// MARK: - Data Models
+struct TelemetryData: Codable {
+    let race: RaceInfo
+    let drivers: [String: DriverData]
+    let track: [[CGFloat]]
+    let frames: [FrameData]
+}
+
+struct RaceInfo: Codable {
+    let name: String
+    let track: String
+}
+
+struct DriverData: Codable {
+    let code: String
+    let name: String
+    let team: String
+    let color: String
+}
+
+struct FrameData: Codable {
+    let t: Int
+    let flag: String
+    let sc: Bool
+    let cars: [CarData]
+}
+
+struct CarData: Codable {
+    let n: String // Driver number
+    let d: CGFloat // Position along track [0...1]
+    let lap: Int
+    let drs: Int
+    let pos: Int
+}
+
+// MARK: - F1 ScreenSaver
+class F1: ScreenSaverView {
+    private var telemetry: TelemetryData?
+    private var trackPoints: [CGPoint] = []
+    private var driversMap: [String: DriverData] = [:]
+    
+    private var exactFrameIndex: Double = 0
+    private var frameIndex: Int = 0
+    private var trackPathLengths: [CGFloat] = []
+    private var trackTotalLength: CGFloat = 0.0
+    
+    private var isDataLoaded: Bool = false
+
+    // Fonts
+    private var boldFont: NSFont?
+    private var regularFont: NSFont?
+    private var parseError: String?
+
+    // MARK: - Initialization
+
+    override init?(frame: NSRect, isPreview: Bool) {
+        super.init(frame: frame, isPreview: isPreview)
+        self.animationTimeInterval = 1.0 / 60.0 // 60 FPS replay
+        loadResources()
+    }
+
+    @available(*, unavailable)
+    required init?(coder decoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: - Data Loading
+    private func loadResources() {
+        // Find local bundle
+        let bundle = Bundle(for: type(of: self))
+        
+        // Helper to load fonts
+        func registerFont(name: String) {
+            if let fontURL = bundle.url(forResource: name, withExtension: "ttf") {
+                CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
+            } else {
+                let fontDir = "/Users/abhay/Desktop/f1/F1/Resources"
+                let fu = URL(fileURLWithPath: "\(fontDir)/\(name).ttf")
+                if FileManager.default.fileExists(atPath: fu.path) {
+                    CTFontManagerRegisterFontsForURL(fu as CFURL, .process, nil)
+                }
+            }
+        }
+        
+        registerFont(name: "TitilliumWeb-Bold")
+        registerFont(name: "TitilliumWeb-Regular")
+        registerFont(name: "TitilliumWeb-SemiBold")
+
+        boldFont = NSFont(name: "TitilliumWeb-Bold", size: 14) ?? NSFont.boldSystemFont(ofSize: 14)
+        regularFont = NSFont(name: "TitilliumWeb-Regular", size: 12) ?? NSFont.systemFont(ofSize: 12)
+
+        if let jsonURL = bundle.url(forResource: "china_2026", withExtension: "json") {
+            loadJSONAsync(url: jsonURL)
+        } else {
+            // Development fallback
+            let fallbackURL = URL(fileURLWithPath: "/Users/abhay/Desktop/f1/F1/Resources/china_2026.json")
+            if FileManager.default.fileExists(atPath: fallbackURL.path) {
+                loadJSONAsync(url: fallbackURL)
+            } else {
+                self.parseError = "Dataset 'china_2026.json' not found in bundle or disk."
+                self.needsDisplay = true
+            }
+        }
+    }
+
+    private func loadJSONAsync(url: URL) {
+        print("F1: Attempting to load dataset at \(url.path)")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            do {
+                let data = try Data(contentsOf: url)
+                let decoder = JSONDecoder()
+                let decoded = try decoder.decode(TelemetryData.self, from: data)
+                
+                // Map track to CGPoint array
+                let pts: [CGPoint] = decoded.track.compactMap { arr in
+                    guard arr.count >= 2 else { return nil }
+                    return CGPoint(x: arr[0], y: arr[1]) // raw values
+                }
+                
+                DispatchQueue.main.async {
+                    self.telemetry = decoded
+                    self.trackPoints = pts
+                    self.driversMap = decoded.drivers
+                    self.setupTrackMetrics()
+                    self.isDataLoaded = true
+                    self.needsDisplay = true
+                }
+            } catch {
+                print("Error parsing F1 JSON: \(error)")
+                DispatchQueue.main.async {
+                    self.parseError = "JSON Error: \(error.localizedDescription)"
+                    self.needsDisplay = true
+                }
+            }
+        }
+    }
+
+    private func setupTrackMetrics() {
+        guard trackPoints.count > 1 else { return }
+        trackPathLengths = [0]
+        var total: CGFloat = 0
+        for i in 1..<trackPoints.count {
+            let dx = trackPoints[i].x - trackPoints[i-1].x
+            let dy = trackPoints[i].y - trackPoints[i-1].y
+            total += sqrt(dx*dx + dy*dy)
+            trackPathLengths.append(total)
+        }
+        trackTotalLength = max(total, 1)
+    }
+
+    // MARK: - Geometry
+
+    private func fittedPoints(in rect: NSRect) -> [CGPoint] {
+        guard !trackPoints.isEmpty else { return [] }
+        
+        let minX = trackPoints.map { $0.x }.min() ?? 0
+        let maxX = trackPoints.map { $0.x }.max() ?? 1
+        let minY = trackPoints.map { $0.y }.min() ?? 0
+        let maxY = trackPoints.map { $0.y }.max() ?? 1
+        
+        let trackWidth = max(maxX - minX, 1)
+        let trackHeight = max(maxY - minY, 1)
+        
+        // Use 25% padding on all sides to neatly size the track smaller
+        let paddingX = rect.width * 0.25
+        let paddingY = rect.height * 0.25
+        let fitRect = rect.insetBy(dx: paddingX, dy: paddingY)
+        
+        let sx = fitRect.width / trackWidth
+        let sy = fitRect.height / trackHeight
+        let scale = min(sx, sy)
+        
+        let cx = fitRect.midX
+        let cy = fitRect.midY
+        
+        return trackPoints.map { p in
+            // Shift points to origin, center them, then flip Y.
+            let nx = (p.x - minX) - (trackWidth / 2.0)
+            let ny = (trackHeight / 2.0) - (p.y - minY)
+            return CGPoint(x: cx + nx * scale, y: cy + ny * scale)
+        }
+    }
+
+    private func getInterpolatedPoint(targetD: CGFloat, fitted: [CGPoint]) -> CGPoint? {
+        // targetD spans [0.0...1.0] across total track length
+        guard fitted.count > 1 else { return fitted.first }
+        
+        var normalizedD = targetD.truncatingRemainder(dividingBy: 1.0)
+        if normalizedD < 0 { normalizedD += 1.0 }
+        
+        let targetDistance = normalizedD * trackTotalLength
+        
+        for i in 1..<fitted.count {
+            let segmentEnd = trackPathLengths[i]
+            if segmentEnd >= targetDistance {
+                let segmentStart = trackPathLengths[i-1]
+                let span = segmentEnd - segmentStart
+                let t = span > 0 ? (targetDistance - segmentStart) / span : 0
+                
+                let p1 = fitted[i-1]
+                let p2 = fitted[i]
+                
+                return CGPoint(
+                    x: p1.x + (p2.x - p1.x) * t,
+                    y: p1.y + (p2.y - p1.y) * t
+                )
+            }
+        }
+        return fitted.last
+    }
+
+    // MARK: - Lifecycle
+
+    override func draw(_ rect: NSRect) {
+        // Draw smooth radial background gradient instead of solid + ovals
+        if let bgGradient = NSGradient(
+            starting: NSColor(calibratedRed: 0.30, green: 0.01, blue: 0.03, alpha: 1.0),
+            ending: NSColor(calibratedRed: 0.02, green: 0.02, blue: 0.02, alpha: 1.0)
+        ) {
+            let center = NSPoint(x: rect.midX, y: rect.midY)
+            let radius = max(rect.width, rect.height) * 0.65
+            bgGradient.draw(fromCenter: center, radius: 0.0,
+                            toCenter: center, radius: radius,
+                            options: [.drawsBeforeStartingLocation, .drawsAfterEndingLocation])
+        } else {
+            NSColor(calibratedWhite: 0.04, alpha: 1).setFill()
+            rect.fill()
+        }
+        
+        guard isDataLoaded, let telemetry = telemetry else {
+            // Draw loading
+            let str = parseError ?? "Opening China 2026..."
+            let attrs: [NSAttributedString.Key: Any] = [
+                .foregroundColor: parseError != nil ? NSColor.systemRed : NSColor.lightGray,
+                .font: boldFont ?? NSFont.boldSystemFont(ofSize: 20)
+            ]
+            let size = (str as NSString).size(withAttributes: attrs)
+            (str as NSString).draw(at: NSPoint(x: rect.midX - size.width/2, y: rect.midY), withAttributes: attrs)
+            return
+        }
+
+        let framesCount = telemetry.frames.count
+        let activeFrameIndex = framesCount > 0 ? frameIndex % framesCount : 0
+        let nextFrameIndex = framesCount > 0 ? (activeFrameIndex + 1) % framesCount : 0
+        let currentFrame = framesCount > 0 ? telemetry.frames[activeFrameIndex] : nil
+        let nextFrame = framesCount > 0 ? telemetry.frames[nextFrameIndex] : nil
+
+        let fitted = fittedPoints(in: bounds)
+        guard fitted.count > 1 else { return }
+
+        // Draw track layout
+        let path = NSBezierPath()
+        path.move(to: fitted[0])
+        for p in fitted.dropFirst() {
+            path.line(to: p)
+        }
+        path.lineJoinStyle = .round
+        path.lineCapStyle = .round
+        
+        NSColor(calibratedWhite: 1.0, alpha: 0.20).setStroke()
+        path.lineWidth = 10
+        path.stroke()
+
+        NSColor(calibratedWhite: 1.0, alpha: 0.90).setStroke()
+        path.lineWidth = 2.5
+        path.stroke()
+        
+        // Render Cars
+        if let currentFrame = currentFrame {
+            // Sort to render lower pos cars on top
+            let sortedCars = currentFrame.cars.sorted { $0.pos > $1.pos }
+            let t = exactFrameIndex - Double(frameIndex)
+            let raceStarted = sortedCars.contains { $0.d > 0.05 && $0.d < 0.95 }
+            
+            for car in sortedCars {
+                var interpD = car.d
+                if let nextFrame = nextFrame, let nextCar = nextFrame.cars.first(where: { $0.n == car.n }) {
+                    // Hide cars that park exactly at zero (Pit/DNF fallback in data) once the race starts
+                    if raceStarted && car.d == 0.0 && nextCar.d == 0.0 {
+                        continue
+                    }
+                    
+                    var diff = nextCar.d - car.d
+                    if diff > 0.5 {
+                        diff -= 1.0
+                    } else if diff < -0.5 {
+                        diff += 1.0
+                    }
+                    interpD = car.d + CGFloat(t) * diff
+                }
+                
+                if let driver = driversMap[car.n], let loc = getInterpolatedPoint(targetD: interpD, fitted: fitted) {
+                    let color = nsColor(fromHex: driver.color)
+                    
+                    // Track Glow
+                    color.withAlphaComponent(0.4).setFill()
+                    NSBezierPath(ovalIn: NSRect(x: loc.x - 10, y: loc.y - 10, width: 20, height: 20)).fill()
+                    
+                    // Driver Point
+                    color.setFill()
+                    NSBezierPath(ovalIn: NSRect(x: loc.x - 5, y: loc.y - 5, width: 10, height: 10)).fill()
+                }
+            }
+            
+            // Draw HUD (Track Name)
+            let hudAttrs: [NSAttributedString.Key: Any] = [
+                .font: boldFont?.withSize(36) ?? NSFont.boldSystemFont(ofSize: 36),
+                .foregroundColor: NSColor.white
+            ]
+            let trackName = telemetry.race.name.uppercased()
+            (trackName as NSString).draw(at: NSPoint(x: 40, y: rect.height - 70), withAttributes: hudAttrs)
+
+            // Draw Dynamic Leaderboard
+            let boardX = rect.width - 250
+            var boardY = rect.height - 70
+            
+            let leaderTitleStr = "LEADERBOARD"
+            let titleAttrs: [NSAttributedString.Key: Any] = [
+                .font: boldFont?.withSize(18) ?? NSFont.boldSystemFont(ofSize: 18),
+                .foregroundColor: NSColor.lightGray
+            ]
+            (leaderTitleStr as NSString).draw(at: NSPoint(x: boardX, y: boardY), withAttributes: titleAttrs)
+            boardY -= 30
+            
+            let leaderCars = currentFrame.cars.sorted { $0.pos < $1.pos }
+            for car in leaderCars {
+                if let driver = driversMap[car.n] {
+                    let text = String(format: "%02d   %@", car.pos, driver.name.uppercased())
+                    let color = nsColor(fromHex: driver.color)
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        .font: boldFont?.withSize(15) ?? NSFont.boldSystemFont(ofSize: 15),
+                        .foregroundColor: color
+                    ]
+                    (text as NSString).draw(at: NSPoint(x: boardX, y: boardY), withAttributes: attrs)
+                    boardY -= 22
+                }
+            }
+        }
+    }
+
+    override func animateOneFrame() {
+        if isDataLoaded {
+            exactFrameIndex += 0.2 // playback speed (approx 12x real-time)
+            frameIndex = Int(exactFrameIndex)
+        }
+        needsDisplay = true
+    }
+
+    // MARK: - Helpers
+
+    private func nsColor(fromHex hex: String) -> NSColor {
+        var cString:String = hex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+
+        if (cString.hasPrefix("#")) {
+            cString.remove(at: cString.startIndex)
+        }
+
+        if ((cString.count) != 6) { return NSColor.white }
+
+        var rgbValue:UInt64 = 0
+        Scanner(string: cString).scanHexInt64(&rgbValue)
+
+        return NSColor(
+            red: CGFloat((rgbValue & 0xFF0000) >> 16) / 255.0,
+            green: CGFloat((rgbValue & 0x00FF00) >> 8) / 255.0,
+            blue: CGFloat(rgbValue & 0x0000FF) / 255.0,
+            alpha: CGFloat(1.0)
+        )
+    }
+}
+
