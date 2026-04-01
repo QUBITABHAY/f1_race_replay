@@ -54,20 +54,36 @@ def fetch_race(year, race_name, output_file):
     
     frames = []
     driver_telemetry = {}
+    grid_positions = {}
+    for _, row in session.results.iterrows():
+        if pd.isna(row.get('DriverNumber')):
+            continue
+        if pd.isna(row.get('GridPosition')):
+            continue
+        grid_positions[str(row['DriverNumber'])] = int(row['GridPosition'])
     
     print(f"Pre-processing {len(drivers_map)} drivers...")
     for drv_num in drivers_map.keys():
         try:
             drv_laps = session.laps.pick_driver(drv_num)
             tel = drv_laps.get_telemetry()
+
+            lap_pos = drv_laps[['Time', 'Position']].dropna().copy()
+            lap_pos.sort_values('Time', inplace=True)
+            lap_time_index = pd.Index(lap_pos['Time'])
+            lap_positions = [int(p) for p in lap_pos['Position'].tolist()]
             
-            # Index telemetry by time for speed
-            tel.set_index('Time', inplace=True)
+            # Use absolute session time for stable nearest-timestamp lookups.
+            time_col = 'SessionTime' if 'SessionTime' in tel.columns else 'Time'
+            tel.set_index(time_col, inplace=True)
             tel.sort_index(inplace=True)
             
             driver_telemetry[drv_num] = {
                 "tel": tel,
-                "laps": drv_laps
+                "laps": drv_laps,
+                "lap_time_index": lap_time_index,
+                "lap_positions": lap_positions,
+                "grid": grid_positions.get(drv_num)
             }
         except Exception as e:
             print(f"Driver {drv_num} skipping: {e}")
@@ -104,14 +120,35 @@ def fetch_race(year, race_name, output_file):
                     "d": round(raw_d, 4),
                     "lap": int(row['LapNumber']) if 'LapNumber' in row else 1,
                     "drs": 1 if row['DRS'] > 0 else 0,
-                    "dist": float(row['Distance']) # Temporary for sorting
+                    "pos_hint": None,
+                    # Rank by race distance completed, not just current lap distance.
+                    # This avoids incorrectly placing a car at P1 near lap boundaries.
+                    "race_dist": (
+                        max((int(row['LapNumber']) if 'LapNumber' in row else 1) - 1, 0) * track_len
+                        + float(row['Distance'])
+                    )
                 })
+
+                # Use official timing position when available.
+                lap_time_index = data["lap_time_index"]
+                if len(lap_time_index) > 0:
+                    pos_idx = lap_time_index.get_indexer([target_time], method='ffill')[0]
+                    if pos_idx != -1:
+                        frame_cars[-1]["pos_hint"] = data["lap_positions"][pos_idx]
+                if frame_cars[-1]["pos_hint"] is None and data["grid"] is not None:
+                    frame_cars[-1]["pos_hint"] = data["grid"]
             except:
                 continue
             
         if frame_cars:
-            # Sort cars by total distance to determine 'pos' (leaderboard)
-            sorted_cars = sorted(frame_cars, key=lambda x: x['dist'], reverse=True)
+            # Prefer official timing position; use race distance as a tie-break fallback.
+            sorted_cars = sorted(
+                frame_cars,
+                key=lambda x: (
+                    x['pos_hint'] if x['pos_hint'] is not None else 999,
+                    -x['race_dist']
+                )
+            )
             final_cars = []
             for rank, car in enumerate(sorted_cars):
                 # Only keep fields needed by Swift
@@ -120,7 +157,7 @@ def fetch_race(year, race_name, output_file):
                     "d": car['d'],
                     "lap": car['lap'],
                     "drs": car['drs'],
-                    "pos": rank + 1
+                    "pos": int(car['pos_hint']) if car['pos_hint'] is not None else rank + 1
                 })
             
             frames.append({
@@ -144,8 +181,8 @@ def fetch_race(year, race_name, output_file):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument('--year', type=int, default=2024)
-    parser.add_argument('--race', type=str, default='Monaco')
-    parser.add_argument('--out', type=str, default='monaco_2024.json')
+    parser.add_argument('--year', type=int, default=2026)
+    parser.add_argument('--race', type=str, default='Suzuka')
+    parser.add_argument('--out', type=str, default='suzuka_2026.json')
     args = parser.parse_args()
     fetch_race(args.year, args.race, args.out)

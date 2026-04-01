@@ -99,15 +99,15 @@ class F1: ScreenSaverView {
         boldFont = NSFont(name: "TitilliumWeb-Bold", size: 14) ?? NSFont.boldSystemFont(ofSize: 14)
         regularFont = NSFont(name: "TitilliumWeb-Regular", size: 12) ?? NSFont.systemFont(ofSize: 12)
 
-        if let jsonURL = bundle.url(forResource: "china_2026", withExtension: "json") {
+        if let jsonURL = bundle.url(forResource: "suzuka_2026", withExtension: "json") {
             loadJSONAsync(url: jsonURL)
         } else {
             // Development fallback
-            let fallbackURL = URL(fileURLWithPath: "/Users/abhay/Desktop/f1/F1/Resources/china_2026.json")
+            let fallbackURL = URL(fileURLWithPath: "/Users/abhay/Desktop/f1/F1/Resources/suzuka_2026.json")
             if FileManager.default.fileExists(atPath: fallbackURL.path) {
                 loadJSONAsync(url: fallbackURL)
             } else {
-                self.parseError = "Dataset 'china_2026.json' not found in bundle or disk."
+                self.parseError = "Dataset 'suzuka_2026.json' not found in bundle or disk."
                 self.needsDisplay = true
             }
         }
@@ -240,7 +240,7 @@ class F1: ScreenSaverView {
         
         guard isDataLoaded, let telemetry = telemetry else {
             // Draw loading
-            let str = parseError ?? "Opening China 2026..."
+            let str = parseError ?? "Opening Suzuka 2026..."
             let attrs: [NSAttributedString.Key: Any] = [
                 .foregroundColor: parseError != nil ? NSColor.systemRed : NSColor.lightGray,
                 .font: boldFont ?? NSFont.boldSystemFont(ofSize: 20)
@@ -379,4 +379,3 @@ class F1: ScreenSaverView {
         )
     }
 }
-
