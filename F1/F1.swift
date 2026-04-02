@@ -148,11 +148,13 @@ class F1: ScreenSaverView {
 
     private func setupTrackMetrics() {
         guard trackPoints.count > 1 else { return }
+
+        let loopPoints = closedLoopPoints(from: trackPoints)
         trackPathLengths = [0]
         var total: CGFloat = 0
-        for i in 1..<trackPoints.count {
-            let dx = trackPoints[i].x - trackPoints[i-1].x
-            let dy = trackPoints[i].y - trackPoints[i-1].y
+        for i in 1..<loopPoints.count {
+            let dx = loopPoints[i].x - loopPoints[i-1].x
+            let dy = loopPoints[i].y - loopPoints[i-1].y
             total += sqrt(dx*dx + dy*dy)
             trackPathLengths.append(total)
         }
@@ -184,12 +186,28 @@ class F1: ScreenSaverView {
         let cx = fitRect.midX
         let cy = fitRect.midY
         
-        return trackPoints.map { p in
+        let fitted = trackPoints.map { p in
             // Shift points to origin, center them, then flip Y.
             let nx = (p.x - minX) - (trackWidth / 2.0)
             let ny = (trackHeight / 2.0) - (p.y - minY)
             return CGPoint(x: cx + nx * scale, y: cy + ny * scale)
         }
+
+        return closedLoopPoints(from: fitted)
+    }
+
+    private func closedLoopPoints(from points: [CGPoint]) -> [CGPoint] {
+        guard let first = points.first, let last = points.last else { return points }
+
+        let dx = first.x - last.x
+        let dy = first.y - last.y
+        if sqrt(dx * dx + dy * dy) < 0.5 {
+            return points
+        }
+
+        var loopPoints = points
+        loopPoints.append(first)
+        return loopPoints
     }
 
     private func getInterpolatedPoint(targetD: CGFloat, fitted: [CGPoint]) -> CGPoint? {
