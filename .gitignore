@@ -6,12 +6,25 @@
 __pycache__/
 *.py[cod]
 
+# Secrets / signing material
+.env
+.env.*
+*.p12
+*.p8
+*.cer
+*.csr
+*.key
+*.pem
+AuthKey_*.p8
+
 # Xcode and Swift build artifacts
 build/
 DerivedData/
 *.xcuserstate
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
+*.dSYM
+*.xcarchive
 
 # Local/generated data
 cache/
