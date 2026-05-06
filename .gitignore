@@ -32,4 +32,5 @@ DerivedData/
 
 # Local/generated data / artifacts
 cache/
+*.pkg
 *.saver
