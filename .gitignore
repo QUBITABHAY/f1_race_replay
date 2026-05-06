@@ -5,6 +5,9 @@
 .venv/
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
 # Secrets / signing material
 .env
@@ -23,8 +26,10 @@ DerivedData/
 *.xcuserstate
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/
 *.dSYM
 *.xcarchive
 
-# Local/generated data
+# Local/generated data / artifacts
 cache/
+*.saver

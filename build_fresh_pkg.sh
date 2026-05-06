@@ -8,11 +8,14 @@ PROJECT="F1.xcodeproj"
 SCHEME="F1"
 CONFIGURATION="Release"
 DERIVED_DATA="build"
-INSTALL_LOCATION="/Library/Screen Savers"
-IDENTIFIER=""
+IDENTIFIER="com.qubitabhay.f1"
 VERSION="1.0"
-PKG_NAME=""
+PKG_NAME="Miami_F1.pkg"
 INTERACTIVE="1"
+INSTALL_LOCATION="/Library/Screen Savers"
+
+# Note: On recent macOS, installing to /Library/Screen Savers might require 
+# signed/notarized code. For local testing, ~/Library/Screen Savers is preferred.
 
 usage() {
   cat <<'EOF'

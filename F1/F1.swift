@@ -44,6 +44,7 @@ struct CarData: Codable {
 }
 
 // MARK: - F1 ScreenSaver
+@objc(F1)
 class F1: ScreenSaverView {
     private var telemetry: TelemetryData?
     private var trackPoints: [CGPoint] = []
@@ -83,12 +84,6 @@ class F1: ScreenSaverView {
         func registerFont(name: String) {
             if let fontURL = bundle.url(forResource: name, withExtension: "ttf") {
                 CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
-            } else {
-                let fontDir = "/Users/abhay/Desktop/f1/F1/Resources"
-                let fu = URL(fileURLWithPath: "\(fontDir)/\(name).ttf")
-                if FileManager.default.fileExists(atPath: fu.path) {
-                    CTFontManagerRegisterFontsForURL(fu as CFURL, .process, nil)
-                }
             }
         }
         
@@ -99,17 +94,22 @@ class F1: ScreenSaverView {
         boldFont = NSFont(name: "TitilliumWeb-Bold", size: 14) ?? NSFont.boldSystemFont(ofSize: 14)
         regularFont = NSFont(name: "TitilliumWeb-Regular", size: 12) ?? NSFont.systemFont(ofSize: 12)
 
-        if let jsonURL = bundle.url(forResource: "suzuka_2026", withExtension: "json") {
+        // Try to find any JSON file in the bundle
+        let datasets = ["miami_2026", "suzuka_2026"]
+        var foundURL: URL?
+        
+        for ds in datasets {
+            if let url = bundle.url(forResource: ds, withExtension: "json") {
+                foundURL = url
+                break
+            }
+        }
+
+        if let jsonURL = foundURL {
             loadJSONAsync(url: jsonURL)
         } else {
-            // Development fallback
-            let fallbackURL = URL(fileURLWithPath: "/Users/abhay/Desktop/f1/F1/Resources/suzuka_2026.json")
-            if FileManager.default.fileExists(atPath: fallbackURL.path) {
-                loadJSONAsync(url: fallbackURL)
-            } else {
-                self.parseError = "Dataset 'suzuka_2026.json' not found in bundle or disk."
-                self.needsDisplay = true
-            }
+            self.parseError = "No dataset found in bundle."
+            self.needsDisplay = true
         }
     }
 
