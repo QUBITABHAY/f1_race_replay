@@ -348,18 +348,38 @@ class F1: ScreenSaverView {
                 }
             }
             
+            // HUD Panel
+            let hudRect = NSRect(x: 30, y: rect.height - 110, width: 400, height: 80)
+            NSColor(white: 0, alpha: 0.6).setFill()
+            NSBezierPath(roundedRect: hudRect, xRadius: 8, yRadius: 8).fill()
+
             // Draw HUD (Track Name)
             let hudAttrs: [NSAttributedString.Key: Any] = [
                 .font: boldFont?.withSize(36) ?? NSFont.boldSystemFont(ofSize: 36),
                 .foregroundColor: NSColor.white
             ]
             let trackName = telemetry.race.name.uppercased()
-            (trackName as NSString).draw(at: NSPoint(x: 40, y: rect.height - 70), withAttributes: hudAttrs)
+            (trackName as NSString).draw(at: NSPoint(x: 45, y: rect.height - 75), withAttributes: hudAttrs)
+
+            // Lap Counter
+            let currentLap = currentFrame.cars.map { $0.lap }.max() ?? 1
+            let lapStr = "LAP \(currentLap)"
+            let lapAttrs: [NSAttributedString.Key: Any] = [
+                .font: regularFont?.withSize(18) ?? NSFont.systemFont(ofSize: 18),
+                .foregroundColor: NSColor.lightGray
+            ]
+            (lapStr as NSString).draw(at: NSPoint(x: 45, y: rect.height - 100), withAttributes: lapAttrs)
 
             // Draw Dynamic Leaderboard
             let boardX = rect.width - 250
             var boardY = rect.height - 70
             
+            let leaderCars = currentFrame.cars.sorted { $0.pos < $1.pos }
+            let boardHeight = CGFloat(leaderCars.count * 22 + 45)
+            let boardRect = NSRect(x: boardX - 10, y: boardY - boardHeight + 25, width: 220, height: boardHeight)
+            NSColor(white: 0, alpha: 0.6).setFill()
+            NSBezierPath(roundedRect: boardRect, xRadius: 8, yRadius: 8).fill()
+
             let leaderTitleStr = "LEADERBOARD"
             let titleAttrs: [NSAttributedString.Key: Any] = [
                 .font: boldFont?.withSize(18) ?? NSFont.boldSystemFont(ofSize: 18),
@@ -368,16 +388,20 @@ class F1: ScreenSaverView {
             (leaderTitleStr as NSString).draw(at: NSPoint(x: boardX, y: boardY), withAttributes: titleAttrs)
             boardY -= 30
             
-            let leaderCars = currentFrame.cars.sorted { $0.pos < $1.pos }
             for car in leaderCars {
                 if let driver = driversMap[car.n] {
+                    let teamColor = nsColor(fromHex: driver.color)
+                    
+                    // Team Stripe
+                    teamColor.setFill()
+                    NSBezierPath(rect: NSRect(x: boardX, y: boardY + 2, width: 4, height: 16)).fill()
+
                     let text = String(format: "%02d   %@", car.pos, driver.name.uppercased())
-                    let color = nsColor(fromHex: driver.color)
                     let attrs: [NSAttributedString.Key: Any] = [
                         .font: boldFont?.withSize(15) ?? NSFont.boldSystemFont(ofSize: 15),
-                        .foregroundColor: color
+                        .foregroundColor: NSColor.white
                     ]
-                    (text as NSString).draw(at: NSPoint(x: boardX, y: boardY), withAttributes: attrs)
+                    (text as NSString).draw(at: NSPoint(x: boardX + 12, y: boardY), withAttributes: attrs)
                     boardY -= 22
                 }
             }
