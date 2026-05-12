@@ -345,7 +345,32 @@ class F1: ScreenSaverView {
                     ]
                     let tag = driver.code.uppercased()
                     (tag as NSString).draw(at: NSPoint(x: loc.x + 8, y: loc.y + 2), withAttributes: tagAttrs)
+
+                    // DRS Indicator
+                    if car.drs == 1 {
+                        NSColor.systemGreen.setFill()
+                        NSBezierPath(ovalIn: NSRect(x: loc.x + 8, y: loc.y - 4, width: 4, height: 4)).fill()
+                    }
                 }
+            }
+            
+            // Safety Car Overlay
+            if currentFrame.sc || currentFrame.flag == "Y" {
+                let pulse = (sin(exactFrameIndex * 0.5) + 1.0) / 2.0
+                let scColor = NSColor.systemYellow.withAlphaComponent(0.2 + 0.3 * CGFloat(pulse))
+                scColor.setStroke()
+                let scPath = NSBezierPath(rect: bounds)
+                scPath.lineWidth = 20
+                scPath.stroke()
+                
+                let scAttrs: [NSAttributedString.Key: Any] = [
+                    .font: boldFont?.withSize(24) ?? NSFont.boldSystemFont(ofSize: 24),
+                    .foregroundColor: NSColor.black,
+                    .backgroundColor: NSColor.systemYellow
+                ]
+                let scText = " SAFETY CAR "
+                let scSize = (scText as NSString).size(withAttributes: scAttrs)
+                (scText as NSString).draw(at: NSPoint(x: rect.midX - scSize.width/2, y: rect.height - 40), withAttributes: scAttrs)
             }
             
             // HUD Panel
