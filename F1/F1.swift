@@ -321,6 +321,15 @@ class F1: ScreenSaverView {
                 if let driver = driversMap[car.n], let loc = getInterpolatedPoint(targetD: interpD, fitted: fitted) {
                     let color = nsColor(fromHex: driver.color)
                     
+                    // Speed Trails
+                    for i in 1...3 {
+                        let trailD = interpD - CGFloat(i) * 0.002
+                        if let trailLoc = getInterpolatedPoint(targetD: trailD, fitted: fitted) {
+                            color.withAlphaComponent(0.4 / CGFloat(i)).setFill()
+                            NSBezierPath(ovalIn: NSRect(x: trailLoc.x - 3, y: trailLoc.y - 3, width: 6, height: 6)).fill()
+                        }
+                    }
+
                     // Track Glow
                     color.withAlphaComponent(0.4).setFill()
                     NSBezierPath(ovalIn: NSRect(x: loc.x - 10, y: loc.y - 10, width: 20, height: 20)).fill()
@@ -328,6 +337,14 @@ class F1: ScreenSaverView {
                     // Driver Point
                     color.setFill()
                     NSBezierPath(ovalIn: NSRect(x: loc.x - 5, y: loc.y - 5, width: 10, height: 10)).fill()
+
+                    // Driver Tag
+                    let tagAttrs: [NSAttributedString.Key: Any] = [
+                        .font: regularFont?.withSize(10) ?? NSFont.systemFont(ofSize: 10),
+                        .foregroundColor: NSColor.white
+                    ]
+                    let tag = driver.code.uppercased()
+                    (tag as NSString).draw(at: NSPoint(x: loc.x + 8, y: loc.y + 2), withAttributes: tagAttrs)
                 }
             }
             
