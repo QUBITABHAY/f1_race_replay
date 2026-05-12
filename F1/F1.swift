@@ -255,6 +255,22 @@ class F1: ScreenSaverView {
             NSColor(calibratedWhite: 0.04, alpha: 1).setFill()
             rect.fill()
         }
+
+        // Background Grid
+        let gridPath = NSBezierPath()
+        let gridStep: CGFloat = 50.0
+        NSColor(white: 1.0, alpha: 0.05).setStroke()
+        gridPath.lineWidth = 1.0
+        
+        for x in stride(from: 0, through: bounds.width, by: gridStep) {
+            gridPath.move(to: NSPoint(x: x, y: 0))
+            gridPath.line(to: NSPoint(x: x, y: bounds.height))
+        }
+        for y in stride(from: 0, through: bounds.height, by: gridStep) {
+            gridPath.move(to: NSPoint(x: 0, y: y))
+            gridPath.line(to: NSPoint(x: bounds.width, y: y))
+        }
+        gridPath.stroke()
         
         guard isDataLoaded, let telemetry = telemetry else {
             // Draw loading
@@ -293,6 +309,25 @@ class F1: ScreenSaverView {
         NSColor(calibratedWhite: 1.0, alpha: 0.90).setStroke()
         path.lineWidth = 2.5
         path.stroke()
+        
+        // Start/Finish Line
+        if let startLoc = getInterpolatedPoint(targetD: 0.0, fitted: fitted),
+           let nextLoc = getInterpolatedPoint(targetD: 0.01, fitted: fitted) {
+            
+            let dx = nextLoc.x - startLoc.x
+            let dy = nextLoc.y - startLoc.y
+            let angle = atan2(dy, dx)
+            let perp = angle + .pi/2
+            
+            let linePath = NSBezierPath()
+            let length: CGFloat = 15.0
+            linePath.move(to: NSPoint(x: startLoc.x + cos(perp) * length, y: startLoc.y + sin(perp) * length))
+            linePath.line(to: NSPoint(x: startLoc.x - cos(perp) * length, y: startLoc.y - sin(perp) * length))
+            
+            NSColor.white.setStroke()
+            linePath.lineWidth = 4
+            linePath.stroke()
+        }
         
         // Render Cars
         if let currentFrame = currentFrame {
