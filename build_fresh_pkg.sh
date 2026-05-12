@@ -9,6 +9,7 @@ SCHEME="F1"
 CONFIGURATION="Release"
 DERIVED_DATA="build"
 IDENTIFIER="com.qubitabhay.f1"
+PRODUCT_NAME="F1"
 VERSION="1.0"
 PKG_NAME="Miami_F1.pkg"
 INTERACTIVE="1"
@@ -24,6 +25,7 @@ Usage: ./build_fresh_pkg.sh [options]
 Options:
   --version <value>       Package version (default: 1.0)
   --identifier <value>    Package identifier (required if --non-interactive)
+  --product-name <value>  Product name (e.g. "F1 Miami")
   --pkg-name <value>      Output pkg name (required if --non-interactive)
   --install-location <p>  Install location (default: /Library/Screen Savers)
   --non-interactive       Disable prompts (all required values must be passed)
@@ -68,6 +70,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --identifier)
       IDENTIFIER="$2"
+      shift 2
+      ;;
+    --product-name)
+      PRODUCT_NAME="$2"
       shift 2
       ;;
     --pkg-name)
@@ -118,9 +124,11 @@ xcodebuild \
   -scheme "$SCHEME" \
   -configuration "$CONFIGURATION" \
   -derivedDataPath "$DERIVED_DATA" \
+  PRODUCT_NAME="$PRODUCT_NAME" \
+  PRODUCT_BUNDLE_IDENTIFIER="$IDENTIFIER" \
   clean build
 
-SAVER_PATH="$DERIVED_DATA/Build/Products/$CONFIGURATION/F1.saver"
+SAVER_PATH="$DERIVED_DATA/Build/Products/$CONFIGURATION/$PRODUCT_NAME.saver"
 if [[ ! -d "$SAVER_PATH" ]]; then
   echo "Build output not found: $SAVER_PATH" >&2
   exit 1

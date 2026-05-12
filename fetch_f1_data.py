@@ -113,18 +113,27 @@ def fetch_race(year, race_name, output_file):
                 raw_d = (float(row['Distance']) / track_len) % 1.0
                 
                 # Find current lap and position
-                # Approximate position as their rank in distance
+                # Cross-reference target_time with laps data for accurate lap number
+                drv_laps = data["laps"]
+                # Find the lap where target_time is between LapStartTime and Time
+                current_lap_info = drv_laps[(drv_laps['LapStartTime'] <= target_time) & (drv_laps['Time'] >= target_time)]
+                
+                if not current_lap_info.empty:
+                    lap_num = int(current_lap_info.iloc[0]['LapNumber'])
+                else:
+                    # Fallback to telemetry LapNumber if available, else 1
+                    lap_num = int(row['LapNumber']) if 'LapNumber' in row.index else 1
                 
                 frame_cars.append({
                     "n": drv_num,
                     "d": round(raw_d, 4),
-                    "lap": int(row['LapNumber']) if 'LapNumber' in row else 1,
+                    "lap": lap_num,
                     "drs": 1 if row['DRS'] > 0 else 0,
                     "pos_hint": None,
                     # Rank by race distance completed, not just current lap distance.
                     # This avoids incorrectly placing a car at P1 near lap boundaries.
                     "race_dist": (
-                        max((int(row['LapNumber']) if 'LapNumber' in row else 1) - 1, 0) * track_len
+                        max(lap_num - 1, 0) * track_len
                         + float(row['Distance'])
                     )
                 })

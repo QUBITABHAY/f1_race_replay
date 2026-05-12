@@ -56,6 +56,7 @@ class F1: ScreenSaverView {
     private var trackTotalLength: CGFloat = 0.0
     
     private var isDataLoaded: Bool = false
+    private var burnInOffset: NSPoint = .zero
 
     // Fonts
     private var boldFont: NSFont?
@@ -94,18 +95,8 @@ class F1: ScreenSaverView {
         boldFont = NSFont(name: "TitilliumWeb-Bold", size: 14) ?? NSFont.boldSystemFont(ofSize: 14)
         regularFont = NSFont(name: "TitilliumWeb-Regular", size: 12) ?? NSFont.systemFont(ofSize: 12)
 
-        // Try to find any JSON file in the bundle
-        let datasets = ["miami_2026", "suzuka_2026"]
-        var foundURL: URL?
-        
-        for ds in datasets {
-            if let url = bundle.url(forResource: ds, withExtension: "json") {
-                foundURL = url
-                break
-            }
-        }
-
-        if let jsonURL = foundURL {
+        // Find any JSON file in the bundle
+        if let jsonURL = bundle.urls(forResourcesWithExtension: "json", subdirectory: nil)?.first {
             loadJSONAsync(url: jsonURL)
         } else {
             self.parseError = "No dataset found in bundle."
@@ -256,22 +247,12 @@ class F1: ScreenSaverView {
             rect.fill()
         }
 
-        // Background Grid
-        let gridPath = NSBezierPath()
-        let gridStep: CGFloat = 50.0
-        NSColor(white: 1.0, alpha: 0.05).setStroke()
-        gridPath.lineWidth = 1.0
-        
-        for x in stride(from: 0, through: bounds.width, by: gridStep) {
-            gridPath.move(to: NSPoint(x: x, y: 0))
-            gridPath.line(to: NSPoint(x: x, y: bounds.height))
-        }
-        for y in stride(from: 0, through: bounds.height, by: gridStep) {
-            gridPath.move(to: NSPoint(x: 0, y: y))
-            gridPath.line(to: NSPoint(x: bounds.width, y: y))
-        }
-        gridPath.stroke()
-        
+        // Apply slow pixel shift to prevent burn-in
+        NSGraphicsContext.current?.saveGraphicsState()
+        let shift = NSAffineTransform()
+        shift.translateX(by: burnInOffset.x, yBy: burnInOffset.y)
+        shift.concat()
+
         guard isDataLoaded, let telemetry = telemetry else {
             // Draw loading
             let str = parseError ?? "Opening Suzuka 2026..."
@@ -281,6 +262,7 @@ class F1: ScreenSaverView {
             ]
             let size = (str as NSString).size(withAttributes: attrs)
             (str as NSString).draw(at: NSPoint(x: rect.midX - size.width/2, y: rect.midY), withAttributes: attrs)
+            NSGraphicsContext.current?.restoreGraphicsState()
             return
         }
 
@@ -408,11 +390,6 @@ class F1: ScreenSaverView {
                 (scText as NSString).draw(at: NSPoint(x: rect.midX - scSize.width/2, y: rect.height - 40), withAttributes: scAttrs)
             }
             
-            // HUD Panel
-            let hudRect = NSRect(x: 30, y: rect.height - 110, width: 400, height: 80)
-            NSColor(white: 0, alpha: 0.6).setFill()
-            NSBezierPath(roundedRect: hudRect, xRadius: 8, yRadius: 8).fill()
-
             // Draw HUD (Track Name)
             let hudAttrs: [NSAttributedString.Key: Any] = [
                 .font: boldFont?.withSize(36) ?? NSFont.boldSystemFont(ofSize: 36),
@@ -435,10 +412,6 @@ class F1: ScreenSaverView {
             var boardY = rect.height - 70
             
             let leaderCars = currentFrame.cars.sorted { $0.pos < $1.pos }
-            let boardHeight = CGFloat(leaderCars.count * 22 + 45)
-            let boardRect = NSRect(x: boardX - 10, y: boardY - boardHeight + 25, width: 220, height: boardHeight)
-            NSColor(white: 0, alpha: 0.6).setFill()
-            NSBezierPath(roundedRect: boardRect, xRadius: 8, yRadius: 8).fill()
 
             let leaderTitleStr = "LEADERBOARD"
             let titleAttrs: [NSAttributedString.Key: Any] = [
@@ -466,12 +439,17 @@ class F1: ScreenSaverView {
                 }
             }
         }
+        NSGraphicsContext.current?.restoreGraphicsState()
     }
 
     override func animateOneFrame() {
         if isDataLoaded {
-            exactFrameIndex += 0.2 // playback speed (approx 12x real-time)
+            exactFrameIndex += 0.16 // playback speed (approx 9.6x real-time)
             frameIndex = Int(exactFrameIndex)
+            
+            // Slow pixel shift to prevent burn-in (5px radius, ~5 minute cycle)
+            let angle = exactFrameIndex * 0.0005
+            burnInOffset = NSPoint(x: cos(angle) * 5.0, y: sin(angle * 0.7) * 5.0)
         }
         needsDisplay = true
     }
