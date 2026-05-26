@@ -191,7 +191,7 @@ def fetch_race(year, race_name, output_file):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('--year', type=int, default=2026)
-    parser.add_argument('--race', type=str, default='Miami')
-    parser.add_argument('--out', type=str, default='miami_2026.json')
+    parser.add_argument('--race', type=str, default='Canadian')
+    parser.add_argument('--out', type=str, default='canadian_2026.json')
     args = parser.parse_args()
     fetch_race(args.year, args.race, args.out)

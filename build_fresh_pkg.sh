@@ -11,7 +11,7 @@ DERIVED_DATA="build"
 IDENTIFIER="com.qubitabhay.f1"
 PRODUCT_NAME="F1"
 VERSION="1.0"
-PKG_NAME="Miami_F1.pkg"
+PKG_NAME="Canadian_F1.pkg"
 INTERACTIVE="1"
 INSTALL_LOCATION="/Library/Screen Savers"
 
@@ -25,7 +25,7 @@ Usage: ./build_fresh_pkg.sh [options]
 Options:
   --version <value>       Package version (default: 1.0)
   --identifier <value>    Package identifier (required if --non-interactive)
-  --product-name <value>  Product name (e.g. "F1 Miami")
+  --product-name <value>  Product name (e.g. "F1 Canadian")
   --pkg-name <value>      Output pkg name (required if --non-interactive)
   --install-location <p>  Install location (default: /Library/Screen Savers)
   --non-interactive       Disable prompts (all required values must be passed)

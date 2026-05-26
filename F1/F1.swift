@@ -34,8 +34,8 @@ struct TelemetryData: Codable {
 }
 
 struct RaceInfo: Codable {
-    let name: String                    // e.g. "Miami Grand Prix 2026"
-    let track: String                   // e.g. "Miami International Autodrome"
+    let name: String                    // e.g. "Canadian Grand Prix 2026"
+    let track: String                   // e.g. "Canadian International Autodrome"
 }
 
 struct DriverData: Codable {
