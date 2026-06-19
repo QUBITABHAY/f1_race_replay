@@ -41,10 +41,29 @@ def fetch_race(year, race_name, output_file):
         }
 
     # 3. Track Layout
-    fastest_lap = session.laps.pick_fastest()
-    pos_data = fastest_lap.get_pos_data()
-    track_pts = [[float(r['X']), float(r['Y'])] for _, r in pos_data.iterrows()]
-    track_len = fastest_lap.get_telemetry()['Distance'].max()
+    # Try to pick the fastest lap, and if get_telemetry() or get_pos_data() fails, fall back to other fast laps
+    laps_sorted = session.laps.sort_values(by='LapTime')
+    pos_data = None
+    track_pts = None
+    track_len = None
+    
+    for _, lap in laps_sorted.iterrows():
+        try:
+            pos_data = lap.get_pos_data()
+            if pos_data is None or pos_data.empty:
+                continue
+            track_pts = [[float(r['X']), float(r['Y'])] for _, r in pos_data.iterrows()]
+            track_len = lap.get_telemetry()['Distance'].max()
+            non_zero_pts = sum(1 for p in track_pts if p[0] != 0.0 or p[1] != 0.0)
+            if track_len > 0 and len(track_pts) > 100 and non_zero_pts > 100:
+                print(f"Successfully got track layout from driver {lap['Driver']} Lap {lap['LapNumber']}")
+                break
+        except Exception as e:
+            # Silence and try next lap
+            continue
+            
+    if track_len is None or track_pts is None:
+        raise ValueError("Could not find any lap with valid telemetry/position data to build track layout.")
 
     # 4. Frames Data
     # Measure from start of first lap to end of last lap

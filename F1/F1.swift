@@ -94,6 +94,8 @@ class F1: ScreenSaverView {
     private var boldFont: NSFont?
     private var regularFont: NSFont?
     private var parseError: String?
+    private var maxLap: Int = 0
+    private var stableLeaderboard: [String] = []
 
     // MARK: - Caches
     // All caches are built once (or on resize) to keep draw() allocation-free.
@@ -217,6 +219,9 @@ class F1: ScreenSaverView {
                     self.driverNameCache = names
                     self.cachedTrackName = decoded.race.name.uppercased()
                     self.setupTrackMetrics()
+                    
+                    // Compute max lap in the race session
+                    self.maxLap = decoded.frames.flatMap { $0.cars.map { $0.lap } }.max() ?? 0
 
                     for (_, driver) in decoded.drivers {
                         self.colorCache[driver.color] = self.parseHexColor(driver.color)
@@ -434,76 +439,680 @@ class F1: ScreenSaverView {
             return
         }
 
-        // --- Track Outline ---
-        // Drawn as a wide translucent stroke with a thin bright stroke on top.
-        let path = getTrackPath(fitted: fitted)
+        // --- Masterpiece Track Layout Rendering ---
+        let cgContext = NSGraphicsContext.current?.cgContext
+        
+        // 1. Technical HUD Grid (Background)
+        cgContext?.saveGState()
+        let gridSpacing: CGFloat = 80.0
+        let gridPath = NSBezierPath()
+        let boundsWidth = bounds.width
+        let boundsHeight = bounds.height
+        
+        var gridX: CGFloat = 0
+        while gridX < boundsWidth {
+            gridPath.move(to: NSPoint(x: gridX, y: 0))
+            gridPath.line(to: NSPoint(x: gridX, y: boundsHeight))
+            gridX += gridSpacing
+        }
+        var gridY: CGFloat = 0
+        while gridY < boundsHeight {
+            gridPath.move(to: NSPoint(x: 0, y: gridY))
+            gridPath.line(to: NSPoint(x: boundsWidth, y: gridY))
+            gridY += gridSpacing
+        }
+        NSColor.white.withAlphaComponent(0.012).setStroke()
+        gridPath.lineWidth = 0.5
+        gridPath.stroke()
+        
+        // Draw tiny subtle crosses at grid intersections (batched into one path to avoid thousands of draw calls)
+        let crossesPath = NSBezierPath()
+        gridX = gridSpacing
+        while gridX < boundsWidth {
+            gridY = gridSpacing
+            while gridY < boundsHeight {
+                crossesPath.move(to: NSPoint(x: gridX - 3, y: gridY))
+                crossesPath.line(to: NSPoint(x: gridX + 3, y: gridY))
+                crossesPath.move(to: NSPoint(x: gridX, y: gridY - 3))
+                crossesPath.line(to: NSPoint(x: gridX, y: gridY + 3))
+                gridY += gridSpacing
+            }
+            gridX += gridSpacing
+        }
+        NSColor(calibratedRed: 0.0, green: 0.70, blue: 0.95, alpha: 0.15).setStroke()
+        crossesPath.lineWidth = 0.75
+        crossesPath.stroke()
+        cgContext?.restoreGState()
 
-        NSColor(calibratedWhite: 1.0, alpha: 0.20).setStroke()
-        path.lineWidth = 10
-        path.stroke()
+        // 2. Soft Outer Ambient Glow (Shadow) under the track outline
+        cgContext?.saveGState()
+        cgContext?.setShadow(offset: .zero, blur: 15, color: NSColor(calibratedWhite: 1.0, alpha: 0.18).cgColor)
+        let baseTrackPath = getTrackPath(fitted: fitted)
+        NSColor(calibratedWhite: 1.0, alpha: 0.05).setStroke()
+        baseTrackPath.lineWidth = 12.0
+        baseTrackPath.stroke()
+        cgContext?.restoreGState()
 
-        NSColor(calibratedWhite: 1.0, alpha: 0.90).setStroke()
-        path.lineWidth = 2.5
-        path.stroke()
+        // 3. Stylized Asphalt Roadbed & Borders
+        cgContext?.saveGState()
+        let roadbedPath = getTrackPath(fitted: fitted)
+        // Outer fine boundary borders
+        NSColor(calibratedWhite: 0.22, alpha: 1.0).setStroke()
+        roadbedPath.lineWidth = 9.5
+        roadbedPath.stroke()
+        // Dark asphalt surface
+        NSColor(calibratedWhite: 0.12, alpha: 1.0).setStroke()
+        roadbedPath.lineWidth = 8.0
+        roadbedPath.stroke()
+        cgContext?.restoreGState()
 
-        // --- Start/Finish Line ---
-        // A short perpendicular line at d=0.0, oriented using the track tangent.
+        // Turn annotation data structure for corners
+        struct TurnAnnotation {
+            let name: String
+            let d: CGFloat
+            let alignLeft: Bool
+        }
+
+        let trackLower = cachedTrackName?.lowercased() ?? ""
+        var turnAnnotations: [TurnAnnotation] = []
+        if trackLower.contains("monaco") || trackLower.contains("monte carlo") {
+            turnAnnotations = [
+                TurnAnnotation(name: "1", d: 0.055, alignLeft: false),
+                TurnAnnotation(name: "3", d: 0.155, alignLeft: true),
+                TurnAnnotation(name: "4", d: 0.19, alignLeft: false),
+                TurnAnnotation(name: "5", d: 0.23, alignLeft: true),
+                TurnAnnotation(name: "6", d: 0.275, alignLeft: true),
+                TurnAnnotation(name: "8", d: 0.34, alignLeft: false),
+                TurnAnnotation(name: "10", d: 0.53, alignLeft: true),
+                TurnAnnotation(name: "12", d: 0.65, alignLeft: true),
+                TurnAnnotation(name: "15", d: 0.73, alignLeft: false),
+                TurnAnnotation(name: "18", d: 0.85, alignLeft: true)
+            ]
+        } else if trackLower.contains("barcelona") || trackLower.contains("catalunya") {
+            turnAnnotations = [
+                TurnAnnotation(name: "1", d: 0.07, alignLeft: false),
+                TurnAnnotation(name: "3", d: 0.17, alignLeft: false),
+                TurnAnnotation(name: "4", d: 0.26, alignLeft: true),
+                TurnAnnotation(name: "5", d: 0.33, alignLeft: true),
+                TurnAnnotation(name: "7", d: 0.44, alignLeft: false),
+                TurnAnnotation(name: "9", d: 0.53, alignLeft: false),
+                TurnAnnotation(name: "10", d: 0.66, alignLeft: true),
+                TurnAnnotation(name: "12", d: 0.77, alignLeft: true),
+                TurnAnnotation(name: "14", d: 0.90, alignLeft: false),
+                TurnAnnotation(name: "16", d: 0.95, alignLeft: false)
+            ]
+        } else if trackLower.contains("canada") || trackLower.contains("canadian") || trackLower.contains("montreal") || trackLower.contains("montréal") {
+            turnAnnotations = [
+                TurnAnnotation(name: "1", d: 0.06, alignLeft: false),
+                TurnAnnotation(name: "3", d: 0.16, alignLeft: false),
+                TurnAnnotation(name: "6", d: 0.33, alignLeft: true),
+                TurnAnnotation(name: "8", d: 0.51, alignLeft: true),
+                TurnAnnotation(name: "10", d: 0.63, alignLeft: false),
+                TurnAnnotation(name: "13", d: 0.88, alignLeft: true),
+                TurnAnnotation(name: "14", d: 0.94, alignLeft: false)
+            ]
+        }
+
+        // 4. Corner Apex Kerbs (Curbing) — Batched into two paths to avoid hundreds of separate strokes
+        let redKerbsPath = NSBezierPath()
+        let whiteKerbsPath = NSBezierPath()
+        
+        for turn in turnAnnotations {
+            let kerbStartD = turn.d - 0.012
+            let kerbEndD = turn.d + 0.012
+            let steps = 24
+            let stepSize = (kerbEndD - kerbStartD) / CGFloat(steps)
+            
+            for step in 0..<steps {
+                let d1 = kerbStartD + CGFloat(step) * stepSize
+                let d2 = d1 + stepSize
+                
+                guard let p1 = getInterpolatedPoint(targetD: d1, fitted: fitted),
+                      let p2 = getInterpolatedPoint(targetD: d2, fitted: fitted) else { continue }
+                
+                let dx = p2.x - p1.x
+                let dy = p2.y - p1.y
+                let len = sqrt(dx*dx + dy*dy)
+                guard len > 0 else { continue }
+                
+                let nx = -dy / len
+                let ny = dx / len
+                let sideMult: CGFloat = turn.alignLeft ? 1.0 : -1.0
+                
+                // Offset the kerbs to sit exactly on the edge of the asphalt (4.6 points from center)
+                let offsetP1 = CGPoint(x: p1.x + nx * 4.6 * sideMult, y: p1.y + ny * 4.6 * sideMult)
+                let offsetP2 = CGPoint(x: p2.x + nx * 4.6 * sideMult, y: p2.y + ny * 4.6 * sideMult)
+                
+                let isRed = (step / 2) % 2 == 0
+                let targetPath = isRed ? redKerbsPath : whiteKerbsPath
+                targetPath.move(to: offsetP1)
+                targetPath.line(to: offsetP2)
+            }
+        }
+        
+        cgContext?.saveGState()
+        cgContext?.setLineCap(.square)
+        
+        NSColor(calibratedRed: 0.9, green: 0.1, blue: 0.1, alpha: 0.95).setStroke()
+        redKerbsPath.lineWidth = 1.8
+        redKerbsPath.stroke()
+        
+        NSColor(calibratedWhite: 0.95, alpha: 0.95).setStroke()
+        whiteKerbsPath.lineWidth = 1.8
+        whiteKerbsPath.stroke()
+        
+        cgContext?.restoreGState()
+
+        // 5. Segmented Timing Sectors (Centerline Racing Line) — Batched into 3 paths (one per sector)
+        let s1Path = NSBezierPath()
+        let s2Path = NSBezierPath()
+        let s3Path = NSBezierPath()
+        
+        let pointCount = fitted.count
+        for i in 1..<pointCount {
+            let p1 = fitted[i - 1]
+            let p2 = fitted[i]
+            let progress = CGFloat(i) / CGFloat(pointCount)
+            
+            if progress <= 0.33 {
+                if s1Path.isEmpty { s1Path.move(to: p1) }
+                s1Path.line(to: p2)
+            } else if progress <= 0.66 {
+                if s2Path.isEmpty { s2Path.move(to: p1) }
+                s2Path.line(to: p2)
+            } else {
+                if s3Path.isEmpty { s3Path.move(to: p1) }
+                s3Path.line(to: p2)
+            }
+        }
+        
+        cgContext?.saveGState()
+        cgContext?.setLineCap(.round)
+        cgContext?.setLineJoin(.round)
+        
+        NSColor(calibratedRed: 0.0, green: 0.75, blue: 1.0, alpha: 0.9).setStroke()
+        s1Path.lineWidth = 2.0
+        s1Path.stroke()
+        
+        NSColor(calibratedRed: 1.0, green: 0.1, blue: 0.6, alpha: 0.9).setStroke()
+        s2Path.lineWidth = 2.0
+        s2Path.stroke()
+        
+        NSColor(calibratedRed: 1.0, green: 0.78, blue: 0.0, alpha: 0.9).setStroke()
+        s3Path.lineWidth = 2.0
+        s3Path.stroke()
+        
+        cgContext?.restoreGState()
+
+        // 6. DRS Zones Static Overlay — Batched to reduce shadow rendering overhead
+        let drsOverlayPath = NSBezierPath()
+        let drsZones: [ClosedRange<CGFloat>]
+        if trackLower.contains("monaco") || trackLower.contains("monte carlo") {
+            drsZones = [0.90...0.99, 0.0...0.04]
+        } else if trackLower.contains("barcelona") || trackLower.contains("catalunya") || trackLower.contains("spain") {
+            drsZones = [0.91...0.99, 0.0...0.03, 0.40...0.47]
+        } else if trackLower.contains("canada") || trackLower.contains("canadian") || trackLower.contains("montreal") || trackLower.contains("montréal") {
+            drsZones = [0.89...0.98, 0.0...0.02, 0.35...0.42]
+        } else {
+            drsZones = [0.90...0.99, 0.0...0.03, 0.45...0.52]
+        }
+        
+        for zone in drsZones {
+            let startD = zone.lowerBound
+            let endD = zone.upperBound
+            let steps = 40
+            let stepSize = (endD - startD) / CGFloat(steps)
+            
+            var first = true
+            for step in 0...steps {
+                let d = startD + CGFloat(step) * stepSize
+                if let p = getInterpolatedPoint(targetD: d, fitted: fitted) {
+                    if first {
+                        drsOverlayPath.move(to: p)
+                        first = false
+                    } else {
+                        drsOverlayPath.line(to: p)
+                    }
+                }
+            }
+            
+            // Draw a subtle "DRS" label near the start of the zone
+            if let labelLoc = getInterpolatedPoint(targetD: startD, fitted: fitted),
+               let labelNext = getInterpolatedPoint(targetD: startD + 0.005, fitted: fitted) {
+                let dx = labelNext.x - labelLoc.x
+                let dy = labelNext.y - labelLoc.y
+                let len = sqrt(dx*dx + dy*dy)
+                if len > 0 {
+                    let nx = -dy / len
+                    let ny = dx / len
+                    let labelPos = CGPoint(x: labelLoc.x + nx * 14.0, y: labelLoc.y + ny * 14.0)
+                    let drsLabelAttrs: [NSAttributedString.Key: Any] = [
+                        .font: boldFont?.withSize(8.0) ?? NSFont.boldSystemFont(ofSize: 8.0),
+                        .foregroundColor: NSColor.systemGreen
+                    ]
+                    ("DRS" as NSString).draw(at: NSPoint(x: labelPos.x - 8, y: labelPos.y - 4), withAttributes: drsLabelAttrs)
+                }
+            }
+        }
+        
+        cgContext?.saveGState()
+        cgContext?.setShadow(offset: .zero, blur: 6, color: NSColor.systemGreen.cgColor)
+        NSColor.systemGreen.withAlphaComponent(0.85).setStroke()
+        drsOverlayPath.lineWidth = 3.5
+        drsOverlayPath.stroke()
+        cgContext?.restoreGState()
+
+        // 7. Sector Divide Boundary Badges
+        let boundaryLabelAttrs: [NSAttributedString.Key: Any] = [
+            .font: regularFont?.withSize(8.5) ?? NSFont.systemFont(ofSize: 8.5),
+            .foregroundColor: NSColor.lightGray
+        ]
+        
+        func drawBoundaryMarker(at loc: CGPoint, directionTo nextLoc: CGPoint, label: String) {
+            let dx = nextLoc.x - loc.x
+            let dy = nextLoc.y - loc.y
+            let perp = atan2(dy, dx) + .pi/2
+            let length: CGFloat = 8.0
+            let cosP = cos(perp) * length
+            let sinP = sin(perp) * length
+            
+            cgContext?.saveGState()
+            
+            // Line tick across track
+            reusablePath.removeAllPoints()
+            reusablePath.move(to: NSPoint(x: loc.x + cosP, y: loc.y + sinP))
+            reusablePath.line(to: NSPoint(x: loc.x - cosP, y: loc.y - sinP))
+            NSColor.white.withAlphaComponent(0.4).setStroke()
+            reusablePath.lineWidth = 1.5
+            reusablePath.stroke()
+            
+            // Text badge
+            let labelStr = label as NSString
+            let labelSize = labelStr.size(withAttributes: boundaryLabelAttrs)
+            let badgeW = labelSize.width + 8
+            let badgeH = labelSize.height + 4
+            let badgePos = NSPoint(
+                x: loc.x + cosP * 1.6 - badgeW / 2,
+                y: loc.y + sinP * 1.6 - badgeH / 2
+            )
+            
+            let badgeRect = NSRect(origin: badgePos, size: CGSize(width: badgeW, height: badgeH))
+            NSColor(calibratedWhite: 0.08, alpha: 0.85).setFill()
+            reusablePath.removeAllPoints()
+            reusablePath.appendRect(badgeRect)
+            reusablePath.fill()
+            
+            NSColor.white.withAlphaComponent(0.2).setStroke()
+            reusablePath.lineWidth = 0.75
+            reusablePath.stroke()
+            
+            labelStr.draw(at: NSPoint(x: badgePos.x + 4, y: badgePos.y + 2), withAttributes: boundaryLabelAttrs)
+            cgContext?.restoreGState()
+        }
+        
+        if let s1Loc = getInterpolatedPoint(targetD: 0.33, fitted: fitted),
+           let nextLoc1 = getInterpolatedPoint(targetD: 0.34, fitted: fitted) {
+            drawBoundaryMarker(at: s1Loc, directionTo: nextLoc1, label: "SEC 1")
+        }
+        
+        if let s2Loc = getInterpolatedPoint(targetD: 0.66, fitted: fitted),
+           let nextLoc2 = getInterpolatedPoint(targetD: 0.67, fitted: fitted) {
+            drawBoundaryMarker(at: s2Loc, directionTo: nextLoc2, label: "SEC 2")
+        }
+
+        // 8. Start/Finish Line Checkerboard & Labeled Text
         if let startLoc = getInterpolatedPoint(targetD: 0.0, fitted: fitted),
            let nextLoc = getInterpolatedPoint(targetD: 0.01, fitted: fitted) {
-
             let dx = nextLoc.x - startLoc.x
             let dy = nextLoc.y - startLoc.y
             let perp = atan2(dy, dx) + .pi/2
-            let length: CGFloat = 15.0
+            let length: CGFloat = 12.0
             let cosP = cos(perp) * length
             let sinP = sin(perp) * length
 
             reusablePath.removeAllPoints()
-            reusablePath.move(to: NSPoint(x: startLoc.x + cosP, y: startLoc.y + sinP))
-            reusablePath.line(to: NSPoint(x: startLoc.x - cosP, y: startLoc.y - sinP))
+            let pStart = NSPoint(x: startLoc.x + cosP, y: startLoc.y + sinP)
+            let pEnd = NSPoint(x: startLoc.x - cosP, y: startLoc.y - sinP)
+            reusablePath.move(to: pStart)
+            reusablePath.line(to: pEnd)
 
             NSColor.white.setStroke()
-            reusablePath.lineWidth = 4
+            reusablePath.lineWidth = 4.5
             reusablePath.stroke()
+            
+            cgContext?.saveGState()
+            cgContext?.setLineDash(phase: 0, lengths: [3.0, 3.0])
+            NSColor.black.setStroke()
+            reusablePath.stroke()
+            cgContext?.restoreGState()
+
+            let startLabelFont = boldFont?.withSize(8.0) ?? NSFont.boldSystemFont(ofSize: 8.0)
+            let startLabelAttrs: [NSAttributedString.Key: Any] = [
+                .font: startLabelFont,
+                .foregroundColor: NSColor.white
+            ]
+            let startStr = "START / FINISH" as NSString
+            let startSize = startStr.size(withAttributes: startLabelAttrs)
+            let labelPos = NSPoint(x: startLoc.x - cosP - startSize.width - 6, y: startLoc.y - sinP - startSize.height / 2)
+            startStr.draw(at: labelPos, withAttributes: startLabelAttrs)
         }
 
-        // --- Cars ---
-        // Sorted by position descending so the race leader (P1) is drawn last (on top).
-        let sortedCars = currentFrame.cars.sorted { $0.pos > $1.pos }
+        // 9. Staggered Starting Grid Slots — Batched into one path to avoid multiple stroke calls
+        let gridSlotsPath = NSBezierPath()
+        for slot in 0..<12 {
+            let slotD = 0.988 - CGFloat(slot) * 0.0055
+            if let p = getInterpolatedPoint(targetD: slotD, fitted: fitted),
+               let nextP = getInterpolatedPoint(targetD: slotD + 0.001, fitted: fitted) {
+                let dx = nextP.x - p.x
+                let dy = nextP.y - p.y
+                let len = sqrt(dx*dx + dy*dy)
+                guard len > 0 else { continue }
+                let tx = dx / len
+                let ty = dy / len
+                let nx = -ty
+                let ny = tx
+                
+                let side: CGFloat = (slot % 2 == 0) ? 1.0 : -1.0
+                let slotCenter = CGPoint(
+                    x: p.x + nx * 2.5 * side - tx * 1.0,
+                    y: p.y + ny * 2.5 * side - ty * 1.0
+                )
+                
+                let w: CGFloat = 3.0
+                let h: CGFloat = 1.8
+                
+                let pA = CGPoint(x: slotCenter.x - tx * w/2 + nx * h/2 * side, y: slotCenter.y - ty * w/2 + ny * h/2 * side)
+                let pB = CGPoint(x: slotCenter.x + tx * w/2 + nx * h/2 * side, y: slotCenter.y + ty * w/2 + ny * h/2 * side)
+                let pC = CGPoint(x: slotCenter.x + tx * w/2 - nx * h/2 * side, y: slotCenter.y + ty * w/2 - ny * h/2 * side)
+                
+                gridSlotsPath.move(to: pA)
+                gridSlotsPath.line(to: pB)
+                gridSlotsPath.line(to: pC)
+            }
+        }
+        cgContext?.saveGState()
+        NSColor.white.withAlphaComponent(0.35).setStroke()
+        gridSlotsPath.lineWidth = 0.75
+        gridSlotsPath.stroke()
+        cgContext?.restoreGState()
 
-        // Fractional part of exactFrameIndex, used to interpolate between frames.
+        // 10. Turn Annotation Labels (T1, T2, T3...) — Leader lines batched into one path
+        let turnAttrs: [NSAttributedString.Key: Any] = [
+            .font: boldFont?.withSize(8.0) ?? NSFont.boldSystemFont(ofSize: 8.0),
+            .foregroundColor: NSColor.white
+        ]
+        
+        let turnLeaderPath = NSBezierPath()
+        var turnBadges: [(center: CGPoint, text: String, sideMult: CGFloat, origLoc: CGPoint)] = []
+        
+        for turn in turnAnnotations {
+            guard let loc = getInterpolatedPoint(targetD: turn.d, fitted: fitted),
+                  let nextLoc = getInterpolatedPoint(targetD: turn.d + 0.005, fitted: fitted) else { continue }
+            
+            let dx = nextLoc.x - loc.x
+            let dy = nextLoc.y - loc.y
+            let len = sqrt(dx*dx + dy*dy)
+            guard len > 0 else { continue }
+            
+            let nx = -dy / len
+            let ny = dx / len
+            
+            let sideMult: CGFloat = turn.alignLeft ? 1.0 : -1.0
+            let offsetDistance: CGFloat = 16.0
+            
+            let badgeCenter = CGPoint(
+                x: loc.x + nx * offsetDistance * sideMult,
+                y: loc.y + ny * offsetDistance * sideMult
+            )
+            
+            // Build batched leader lines
+            let startLine = CGPoint(x: loc.x + nx * 5.0 * sideMult, y: loc.y + ny * 5.0 * sideMult)
+            let endLine = CGPoint(x: loc.x + nx * (offsetDistance - 6.0) * sideMult, y: loc.y + ny * (offsetDistance - 6.0) * sideMult)
+            turnLeaderPath.move(to: startLine)
+            turnLeaderPath.line(to: endLine)
+            
+            // Store badge coordinates for fast drawing afterward
+            turnBadges.append((center: badgeCenter, text: turn.name, sideMult: sideMult, origLoc: loc))
+        }
+        
+        cgContext?.saveGState()
+        NSColor.white.withAlphaComponent(0.25).setStroke()
+        turnLeaderPath.lineWidth = 1.0
+        turnLeaderPath.stroke()
+        cgContext?.restoreGState()
+        
+        // Draw individual badge circles and text (efficient fills)
+        for badge in turnBadges {
+            cgContext?.saveGState()
+            let badgeRadius: CGFloat = 6.0
+            let badgeRect = NSRect(x: badge.center.x - badgeRadius, y: badge.center.y - badgeRadius, width: badgeRadius * 2, height: badgeRadius * 2)
+            
+            NSColor(calibratedWhite: 0.08, alpha: 0.95).setFill()
+            reusablePath.removeAllPoints()
+            reusablePath.appendOval(in: badgeRect)
+            reusablePath.fill()
+            
+            NSColor.white.withAlphaComponent(0.6).setStroke()
+            reusablePath.lineWidth = 1.0
+            reusablePath.stroke()
+            
+            let turnStr = badge.text as NSString
+            let strSize = turnStr.size(withAttributes: turnAttrs)
+            let textPos = NSPoint(
+                x: badge.center.x - strSize.width / 2.0,
+                y: badge.center.y - strSize.height / 2.0 + 0.5
+            )
+            turnStr.draw(at: textPos, withAttributes: turnAttrs)
+            cgContext?.restoreGState()
+        }
+
+        // 11. Speed Trap (ST) Indicator
+        let speedTrapD: CGFloat
+        if trackLower.contains("monaco") || trackLower.contains("monte carlo") {
+            speedTrapD = 0.50
+        } else if trackLower.contains("barcelona") || trackLower.contains("catalunya") {
+            speedTrapD = 0.05
+        } else if trackLower.contains("canada") || trackLower.contains("canadian") || trackLower.contains("montreal") || trackLower.contains("montréal") {
+            speedTrapD = 0.91
+        } else {
+            speedTrapD = 0.88
+        }
+        
+        if let stLoc = getInterpolatedPoint(targetD: speedTrapD, fitted: fitted),
+           let stNext = getInterpolatedPoint(targetD: speedTrapD + 0.005, fitted: fitted) {
+            let dx = stNext.x - stLoc.x
+            let dy = stNext.y - stLoc.y
+            let len = sqrt(dx*dx + dy*dy)
+            if len > 0 {
+                let nx = -dy / len
+                let ny = dx / len
+                let offsetP = CGPoint(x: stLoc.x + nx * 14.0, y: stLoc.y + ny * 14.0)
+                
+                cgContext?.saveGState()
+                NSColor.systemCyan.withAlphaComponent(0.7).setStroke()
+                reusablePath.removeAllPoints()
+                reusablePath.appendOval(in: NSRect(x: stLoc.x - 3, y: stLoc.y - 3, width: 6, height: 6))
+                reusablePath.move(to: NSPoint(x: stLoc.x - 5, y: stLoc.y))
+                reusablePath.line(to: NSPoint(x: stLoc.x + 5, y: stLoc.y))
+                reusablePath.move(to: NSPoint(x: stLoc.x, y: stLoc.y - 5))
+                reusablePath.line(to: NSPoint(x: stLoc.x, y: stLoc.y + 5))
+                reusablePath.lineWidth = 1.0
+                reusablePath.stroke()
+                
+                let stAttrs: [NSAttributedString.Key: Any] = [
+                    .font: regularFont?.withSize(8.0) ?? NSFont.systemFont(ofSize: 8.0),
+                    .foregroundColor: NSColor.systemCyan
+                ]
+                ("SPEED TRAP" as NSString).draw(at: NSPoint(x: offsetP.x - 25, y: offsetP.y - 4), withAttributes: stAttrs)
+                cgContext?.restoreGState()
+            }
+        }
+
+        // 12. Technical Compass & Circuit Info (Bottom-Left)
+        let badgeX: CGFloat = 45
+        let badgeY: CGFloat = 45
+        
+        cgContext?.saveGState()
+        reusablePath.removeAllPoints()
+        reusablePath.move(to: NSPoint(x: badgeX, y: badgeY + 45))
+        reusablePath.line(to: NSPoint(x: badgeX + 160, y: badgeY + 45))
+        NSColor.lightGray.withAlphaComponent(0.2).setStroke()
+        reusablePath.lineWidth = 1.0
+        reusablePath.stroke()
+        
+        let compassCenter = NSPoint(x: badgeX + 15, y: badgeY + 20)
+        reusablePath.removeAllPoints()
+        reusablePath.appendOval(in: NSRect(x: compassCenter.x - 10, y: compassCenter.y - 10, width: 20, height: 20))
+        NSColor.lightGray.withAlphaComponent(0.25).setStroke()
+        reusablePath.lineWidth = 1.0
+        reusablePath.stroke()
+        
+        let angleRad = 40.0 * Double.pi / 180.0
+        let arrowLen: CGFloat = 7.0
+        let dxArrow = CGFloat(cos(angleRad)) * arrowLen
+        let dyArrow = CGFloat(sin(angleRad)) * arrowLen
+        
+        reusablePath.removeAllPoints()
+        reusablePath.move(to: NSPoint(x: compassCenter.x - dxArrow * 0.4, y: compassCenter.y - dyArrow * 0.4))
+        reusablePath.line(to: NSPoint(x: compassCenter.x + dxArrow, y: compassCenter.y + dyArrow))
+        NSColor.systemRed.withAlphaComponent(0.8).setStroke()
+        reusablePath.lineWidth = 1.5
+        reusablePath.stroke()
+        
+        let nAttrs: [NSAttributedString.Key: Any] = [
+            .font: boldFont?.withSize(7.5) ?? NSFont.boldSystemFont(ofSize: 7.5),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.6)
+        ]
+        ("N" as NSString).draw(at: NSPoint(x: compassCenter.x + dxArrow + 2, y: compassCenter.y + dyArrow - 4), withAttributes: nAttrs)
+        
+        let detailAttrs: [NSAttributedString.Key: Any] = [
+            .font: regularFont?.withSize(9.0) ?? NSFont.systemFont(ofSize: 9.0),
+            .foregroundColor: NSColor.lightGray.withAlphaComponent(0.8)
+        ]
+        let titleAttrs: [NSAttributedString.Key: Any] = [
+            .font: boldFont?.withSize(9.5) ?? NSFont.boldSystemFont(ofSize: 9.5),
+            .foregroundColor: NSColor.white
+        ]
+        
+        let trackLength: String
+        let turnCount: String
+        let circuitName: String
+        
+        if trackLower.contains("monaco") || trackLower.contains("monte carlo") {
+            circuitName = "CIRCUIT DE MONACO"
+            trackLength = "LENGTH: 3.337 KM"
+            turnCount = "TURNS: 19"
+        } else if trackLower.contains("barcelona") || trackLower.contains("catalunya") {
+            circuitName = "CIRCUIT DE CATALUNYA"
+            trackLength = "LENGTH: 4.657 KM"
+            turnCount = "TURNS: 16"
+        } else if trackLower.contains("canada") || trackLower.contains("canadian") || trackLower.contains("montreal") || trackLower.contains("montréal") {
+            circuitName = "CIRCUIT GILLES-VILLENEUVE"
+            trackLength = "LENGTH: 4.361 KM"
+            turnCount = "TURNS: 14"
+        } else {
+            circuitName = "FORMULA 1 CIRCUIT"
+            trackLength = "LENGTH: VARIABLE"
+            turnCount = "TURNS: N/A"
+        }
+        
+        (circuitName as NSString).draw(at: NSPoint(x: badgeX + 35, y: badgeY + 23), withAttributes: titleAttrs)
+        ("\(trackLength)   •   \(turnCount)" as NSString).draw(at: NSPoint(x: badgeX + 35, y: badgeY + 10), withAttributes: detailAttrs)
+        cgContext?.restoreGState()
+
+        // --- Live Car Interpolation & Position Sorting ---
+        struct LiveCar {
+            let driverNumber: String
+            let code: String
+            let name: String
+            let teamColor: NSColor
+            let interpD: CGFloat
+            let lap: Int
+            let drs: Int
+            let totalDist: Double
+            let originalPos: Int
+        }
+
         let t = exactFrameIndex - Double(frameIndex)
+        let raceStarted = currentFrame.cars.contains { $0.d > 0.05 && $0.d < 0.95 }
 
-        // Detect if the race has actually started (at least one car is mid-track).
-        // Before the start, all cars sit at d=0.0 on the grid.
-        let raceStarted = sortedCars.contains { $0.d > 0.05 && $0.d < 0.95 }
-
-        for car in sortedCars {
+        var liveCars: [LiveCar] = []
+        for car in currentFrame.cars {
+            guard let driver = driversMap[car.n] else { continue }
             var interpD = car.d
 
-            // Interpolate this car's position between the current and next frame.
+            // Interpolate this car's position between current and next frame
             if let nextCar = nextFrame.cars.first(where: { $0.n == car.n }) {
-                // Skip cars that haven't moved from d=0.0 (still on grid before race start).
-                // The lap check prevents incorrectly skipping cars in the pit lane
-                // that cross d=0.0 between laps.
                 if raceStarted && car.d == 0.0 && nextCar.d == 0.0 && car.lap == nextCar.lap {
-                    continue
+                    // still on grid
+                } else {
+                    var diff = nextCar.d - car.d
+                    if diff > 0.5 { diff -= 1.0 }
+                    else if diff < -0.5 { diff += 1.0 }
+                    interpD = car.d + CGFloat(t) * diff
                 }
-
-                // Handle wraparound at the start/finish line (d goes from ~1.0 back to ~0.0).
-                var diff = nextCar.d - car.d
-                if diff > 0.5 { diff -= 1.0 }
-                else if diff < -0.5 { diff += 1.0 }
-                interpD = car.d + CGFloat(t) * diff
             }
 
-            guard let driver = driversMap[car.n],
-                  let loc = getInterpolatedPoint(targetD: interpD, fitted: fitted) else { continue }
-
+            // Total distance used for real-time leaderboard sorting.
+            // Using lap - 1 + interpD gives a continuous float representation of race progress.
+            let totalDist = Double(car.lap - 1) + Double(interpD)
             let color = cachedColor(for: driver.color)
+            let name = driverNameCache[car.n] ?? driver.name.uppercased()
+            let code = driverTagCache[car.n] ?? driver.code.uppercased()
+
+            liveCars.append(LiveCar(
+                driverNumber: car.n,
+                code: code,
+                name: name,
+                teamColor: color,
+                interpD: interpD,
+                lap: car.lap,
+                drs: car.drs,
+                totalDist: totalDist,
+                originalPos: car.pos
+            ))
+        }
+
+        // --- Hysteresis-Based Stable Leaderboard Sorting ---
+        // Initialize stableLeaderboard list if empty or sizes mismatch
+        if self.stableLeaderboard.count != liveCars.count {
+            let initialSorted = liveCars.sorted { $0.totalDist > $1.totalDist }
+            self.stableLeaderboard = initialSorted.map { $0.driverNumber }
+        }
+
+        // Run a bubble-sort adaptation with hysteresis to avoid high-frequency position swapping
+        let buffer: Double = 0.0025 // Overtake buffer (approx. 10m on typical track)
+        var stableOrder = self.stableLeaderboard
+        for _ in 0..<3 { // Allow climbing/dropping by up to 3 positions per frame
+            var swapped = false
+            for i in 0..<(stableOrder.count - 1) {
+                let driverA = stableOrder[i]
+                let driverB = stableOrder[i+1]
+                
+                guard let carA = liveCars.first(where: { $0.driverNumber == driverA }),
+                      let carB = liveCars.first(where: { $0.driverNumber == driverB }) else { continue }
+                
+                // Swap only if carB (ranked lower) has pulled ahead of carA (ranked higher) by > buffer
+                if carB.totalDist > carA.totalDist + buffer {
+                    stableOrder[i] = driverB
+                    stableOrder[i+1] = driverA
+                    swapped = true
+                }
+            }
+            if !swapped { break }
+        }
+        self.stableLeaderboard = stableOrder
+
+        // --- Draw Cars on Track (reverted to original dot and label layout) ---
+        // Draw from last to first so leader is drawn on top.
+        for (index, driverNumber) in stableLeaderboard.enumerated().reversed() {
+            guard let liveCar = liveCars.first(where: { $0.driverNumber == driverNumber }) else { continue }
+            guard let loc = getInterpolatedPoint(targetD: liveCar.interpD, fitted: fitted) else { continue }
+
+            let color = liveCar.teamColor
 
             // Speed trail — a faded dot slightly behind the car for a motion effect.
-            let trailD = interpD - 0.003
+            let trailD = liveCar.interpD - 0.003
             if let trailLoc = getInterpolatedPoint(targetD: trailD, fitted: fitted) {
                 color.withAlphaComponent(0.3).setFill()
                 reusablePath.removeAllPoints()
@@ -524,12 +1133,13 @@ class F1: ScreenSaverView {
             reusablePath.fill()
 
             // Driver tag — 3-letter code (e.g. "VER") next to the dot.
-            if let attrs = tagAttrsCache, let tag = driverTagCache[car.n] {
+            if let attrs = tagAttrsCache {
+                let tag = liveCar.code
                 (tag as NSString).draw(at: NSPoint(x: loc.x + 8, y: loc.y + 2), withAttributes: attrs)
             }
 
-            // DRS indicator — small green dot when DRS is active.
-            if car.drs == 1 {
+            // DRS indicator — small green dot next to the driver tag when DRS is active.
+            if liveCar.drs == 1 {
                 NSColor.systemGreen.setFill()
                 reusablePath.removeAllPoints()
                 reusablePath.appendOval(in: NSRect(x: loc.x + 8, y: loc.y - 4, width: 4, height: 4))
@@ -557,26 +1167,23 @@ class F1: ScreenSaverView {
             (scText as NSString).draw(at: NSPoint(x: rect.midX - scSize.width/2, y: rect.height - 40), withAttributes: scAttrs)
         }
 
-        // --- HUD: Track Name (top-left) ---
+        // --- HUD: Track Name (top-left, reverted to original minimalist style) ---
         if let attrs = hudAttrsCache, let trackName = cachedTrackName {
             (trackName as NSString).draw(at: NSPoint(x: 45, y: rect.height - 75), withAttributes: attrs)
         }
 
-        // --- HUD: Lap Counter (below track name) ---
-        // Uses the P1 driver's lap to avoid showing inflated laps from retired drivers.
+        // --- HUD: Lap Counter (below track name, reverted to original minimalist style) ---
         if let attrs = lapAttrsCache {
-            let leaderCar = currentFrame.cars.first(where: { $0.pos == 1 })
-            let currentLap = leaderCar?.lap ?? currentFrame.cars.reduce(0) { max($0, $1.lap) }
+            let leaderCarNum = stableLeaderboard.first
+            let leaderCar = liveCars.first(where: { $0.driverNumber == leaderCarNum })
+            let currentLap = leaderCar?.lap ?? 1
             let lapStr = "LAP \(currentLap)"
             (lapStr as NSString).draw(at: NSPoint(x: 45, y: rect.height - 100), withAttributes: attrs)
         }
 
-        // --- HUD: Leaderboard (top-right) ---
-        // Vertical list of all drivers sorted by race position with team color bars.
+        // --- HUD: Leaderboard (top-right, reverted to original minimalist style without lap counts) ---
         let boardX = rect.width - 250
         var boardY = rect.height - 70
-
-        let leaderCars = currentFrame.cars.sorted { $0.pos < $1.pos }
 
         if let attrs = leaderTitleAttrsCache {
             ("LEADERBOARD" as NSString).draw(at: NSPoint(x: boardX, y: boardY), withAttributes: attrs)
@@ -584,18 +1191,20 @@ class F1: ScreenSaverView {
         boardY -= 30
 
         if let rowAttrs = leaderRowAttrsCache {
-            for car in leaderCars {
-                guard let driver = driversMap[car.n] else { continue }
-                let teamColor = cachedColor(for: driver.color)
+            for (index, driverNumber) in stableLeaderboard.enumerated() {
+                guard let liveCar = liveCars.first(where: { $0.driverNumber == driverNumber }) else { continue }
+                let position = index + 1
 
                 // Team color accent bar.
-                teamColor.setFill()
+                liveCar.teamColor.setFill()
                 reusablePath.removeAllPoints()
                 reusablePath.appendRect(NSRect(x: boardX, y: boardY + 2, width: 4, height: 16))
                 reusablePath.fill()
 
-                let name = driverNameCache[car.n] ?? driver.name.uppercased()
-                let text = String(format: "%02d   %@", car.pos, name)
+                // Display driver info (formatted with position and name only, no lap count)
+                let name = driverNameCache[liveCar.driverNumber] ?? liveCar.name
+                let text = String(format: "%02d   %@", position, name)
+
                 (text as NSString).draw(at: NSPoint(x: boardX + 12, y: boardY), withAttributes: rowAttrs)
                 boardY -= 22
             }
@@ -610,9 +1219,9 @@ class F1: ScreenSaverView {
     /// Advances the playback position and applies a slow circular burn-in offset.
     override func animateOneFrame() {
         if isDataLoaded {
-            // Advance by 0.16 frames per tick → 60 * 0.16 = 9.6 data-frames per second.
-            // Since each data-frame is 1 real second, this gives ~9.6x playback speed.
-            exactFrameIndex += 0.16
+            // Advance by 0.20 frames per tick → 60 * 0.20 = 12.0 data-frames per second.
+            // Since each data-frame is 1 real second, this gives ~12.0x playback speed.
+            exactFrameIndex += 0.20
             frameIndex = Int(exactFrameIndex)
 
             // Slow circular drift (period ~12,500 frames ≈ 3.5 min) within a 5px radius

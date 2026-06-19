@@ -29,12 +29,71 @@ mkdir -p ./Resources_Backup
 # Backup all json files
 mv F1/Resources/*.json ./Resources_Backup/ 2>/dev/null || true
 
-# Copy only the target track JSON
-if [[ -f "./Resources_Backup/${TRACK_LOWER}_2026.json" ]]; then
-    cp "./Resources_Backup/${TRACK_LOWER}_2026.json" F1/Resources/
+# Find matching JSON file using multiple fallback strategies
+MATCHING_JSON=""
+
+# Strategy A: Direct matches (e.g. canada_2026.json or canada.json)
+for f in "./Resources_Backup/${TRACK_LOWER}_2026.json" "./Resources_Backup/${TRACK_LOWER}.json"; do
+    if [[ -f "$f" ]]; then
+        MATCHING_JSON="$f"
+        break
+    fi
+done
+
+# Strategy B: Case-insensitive substring match on filename (e.g. "canadian" containing "canada")
+if [[ -z "$MATCHING_JSON" ]]; then
+    match=$(find ./Resources_Backup -maxdepth 1 -iname "*${TRACK_LOWER}*.json" | head -n 1)
+    if [[ -n "$match" && -f "$match" ]]; then
+        MATCHING_JSON="$match"
+    fi
+fi
+
+# Strategy C: Python-based smart lookup inside the JSON contents (checks event name, track, or country)
+if [[ -z "$MATCHING_JSON" ]] && command -v python3 >/dev/null 2>&1; then
+    match=$(python3 -c "
+import os, json
+query = '$TRACK_NAME'.lower()
+for f in os.listdir('./Resources_Backup'):
+    if f.endswith('.json'):
+        p = os.path.join('./Resources_Backup', f)
+        try:
+            with open(p, 'r', encoding='utf-8') as file:
+                d = json.load(file)
+                r = d.get('race', {})
+                if (query in f.lower() or 
+                    query in r.get('name', '').lower() or 
+                    query in r.get('track', '').lower() or 
+                    query in r.get('country', '').lower()):
+                    print(p)
+                    break
+        except:
+            pass
+" 2>/dev/null)
+    if [[ -n "$match" && -f "$match" ]]; then
+        MATCHING_JSON="$match"
+    fi
+fi
+
+# Strategy D: Simple grep fallback check inside JSON metadata fields
+if [[ -z "$MATCHING_JSON" ]]; then
+    for f in ./Resources_Backup/*.json; do
+        if [[ -f "$f" ]]; then
+            if grep -q -i -E "\"name\"|\"track\"|\"country\"" "$f" && grep -q -i "$TRACK_NAME" "$f"; then
+                MATCHING_JSON="$f"
+                break
+            fi
+        fi
+    done
+fi
+
+if [[ -n "$MATCHING_JSON" && -f "$MATCHING_JSON" ]]; then
+    echo "    Found matching dataset: $(basename "$MATCHING_JSON")"
+    cp "$MATCHING_JSON" F1/Resources/
 else
-    echo "Error: ${TRACK_LOWER}_2026.json not found in backup."
+    echo "Error: Could not find any JSON dataset matching '$TRACK_NAME' in resources."
+    # Restore whatever we moved
     mv ./Resources_Backup/*.json F1/Resources/ 2>/dev/null || true
+    rmdir ./Resources_Backup 2>/dev/null || true
     exit 1
 fi
 
