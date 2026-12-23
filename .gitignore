@@ -3,6 +3,7 @@
 
 # Python
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -23,14 +24,22 @@ AuthKey_*.p8
 # Xcode and Swift build artifacts
 build/
 DerivedData/
+xcuserdata/
 *.xcuserstate
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
-*.xcodeproj/project.xcworkspace/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcshareddata/
+*.xcresult
 *.dSYM
 *.xcarchive
 
 # Local/generated data / artifacts
 cache/
+Resources_Backup/
+F1/Resources/*.json
 *.pkg
 *.saver
+*.log
+*.orig
+*.bak
