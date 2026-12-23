@@ -1,126 +1,126 @@
-#!/bin/bash
+#!/usr/bin/env bash
+set -euo pipefail
 
 # deploy_track.sh
-# Automates the removal, build, and installation of a specific F1 track screen saver.
-# Usage: ./deploy_track.sh "Miami"
-# Usage: ./deploy_track.sh "Suzuka"
+# Builds and installs a track-specific F1 screen saver, optionally fetching and
+# validating telemetry first.
+#
+# Usage:
+#   ./deploy_track.sh <TrackName>                       # deploy existing JSON
+#   ./deploy_track.sh <TrackName> <FastF1Race> [Year]   # fetch, validate, deploy
 
-set -e
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
 
-TRACK_NAME=$1
-
-if [[ -z "$TRACK_NAME" ]]; then
-    echo "Usage: ./deploy_track.sh <TrackName>"
-    echo "Example: ./deploy_track.sh Miami"
-    exit 1
+if [[ $# -lt 1 || $# -gt 3 || "$1" == "-h" || "$1" == "--help" ]]; then
+  echo "Usage:"
+  echo "  ./deploy_track.sh <TrackName>                     # deploy existing JSON in F1/Resources/"
+  echo "  ./deploy_track.sh <TrackName> <FastF1Race> [Year] # fetch, validate, then deploy (default year: 2026)"
+  echo "Example: ./deploy_track.sh Miami Miami 2026"
+  [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && exit 0 || exit 1
 fi
 
-# Normalize names
-TRACK_LOWER=$(echo "$TRACK_NAME" | tr '[:upper:]' '[:lower:]')
-SAVER_DISPLAY_NAME="F1 $TRACK_NAME"
-SAVER_FILENAME="F1_$TRACK_NAME.saver"
-INSTALL_PATH="/Library/Screen Savers/$SAVER_FILENAME"
+TRACK_NAME="$1"
+FASTF1_RACE="${2:-}"
+YEAR="${3:-2026}"
+TRACK_LOWER="$(printf '%s' "$TRACK_NAME" | tr '[:upper:]' '[:lower:]')"
+SAVER_PRODUCT="RaceReplay_$TRACK_NAME"
+INSTALL_PATH="/Library/Screen Savers/${SAVER_PRODUCT}.saver"
 IDENTIFIER="com.qubitabhay.f1.$TRACK_LOWER"
-PKG_NAME="F1_${TRACK_NAME}_Final.pkg"
+PKG_NAME="RaceReplay_${TRACK_NAME}_Final.pkg"
+BACKUP_DIR="./Resources_Backup"
 
-# 1. Prepare data (only include the relevant JSON)
-echo "==> 1. Preparing resources for $TRACK_NAME..."
-mkdir -p ./Resources_Backup
-# Backup all json files
-mv F1/Resources/*.json ./Resources_Backup/ 2>/dev/null || true
-
-# Find matching JSON file using multiple fallback strategies
-MATCHING_JSON=""
-
-# Strategy A: Direct matches (e.g. canada_2026.json or canada.json)
-for f in "./Resources_Backup/${TRACK_LOWER}_2026.json" "./Resources_Backup/${TRACK_LOWER}.json"; do
-    if [[ -f "$f" ]]; then
-        MATCHING_JSON="$f"
-        break
-    fi
-done
-
-# Strategy B: Case-insensitive substring match on filename (e.g. "canadian" containing "canada")
-if [[ -z "$MATCHING_JSON" ]]; then
-    match=$(find ./Resources_Backup -maxdepth 1 -iname "*${TRACK_LOWER}*.json" | head -n 1)
-    if [[ -n "$match" && -f "$match" ]]; then
-        MATCHING_JSON="$match"
-    fi
+PYTHON_EXEC="python3"
+if [[ -x ".venv/bin/python3" ]]; then
+  PYTHON_EXEC=".venv/bin/python3"
 fi
 
-# Strategy C: Python-based smart lookup inside the JSON contents (checks event name, track, or country)
-if [[ -z "$MATCHING_JSON" ]] && command -v python3 >/dev/null 2>&1; then
-    match=$(python3 -c "
-import os, json
-query = '$TRACK_NAME'.lower()
-for f in os.listdir('./Resources_Backup'):
-    if f.endswith('.json'):
-        p = os.path.join('./Resources_Backup', f)
-        try:
-            with open(p, 'r', encoding='utf-8') as file:
-                d = json.load(file)
-                r = d.get('race', {})
-                if (query in f.lower() or 
-                    query in r.get('name', '').lower() or 
-                    query in r.get('track', '').lower() or 
-                    query in r.get('country', '').lower()):
-                    print(p)
-                    break
-        except:
-            pass
-" 2>/dev/null)
-    if [[ -n "$match" && -f "$match" ]]; then
-        MATCHING_JSON="$match"
-    fi
+if [[ -n "$FASTF1_RACE" ]]; then
+  OUT_FILE="F1/Resources/${TRACK_LOWER}_${YEAR}.json"
+  echo "==> Fetching '$FASTF1_RACE' ($YEAR) -> $OUT_FILE"
+  "$PYTHON_EXEC" fetch_f1_data.py --year "$YEAR" --race "$FASTF1_RACE" --out "$OUT_FILE"
+
+  echo "==> Validating leaders in telemetry data..."
+  "$PYTHON_EXEC" validate_leaders.py
 fi
 
-# Strategy D: Simple grep fallback check inside JSON metadata fields
-if [[ -z "$MATCHING_JSON" ]]; then
-    for f in ./Resources_Backup/*.json; do
-        if [[ -f "$f" ]]; then
-            if grep -q -i -E "\"name\"|\"track\"|\"country\"" "$f" && grep -q -i "$TRACK_NAME" "$f"; then
-                MATCHING_JSON="$f"
-                break
-            fi
-        fi
-    done
+restore_resources() {
+  shopt -s nullglob
+  local backed_up=("$BACKUP_DIR"/*.json)
+  if (( ${#backed_up[@]} > 0 )); then
+    mv "${backed_up[@]}" F1/Resources/
+  fi
+  rmdir "$BACKUP_DIR" 2>/dev/null || true
+}
+
+echo "==> Isolating dataset for $TRACK_NAME..."
+mkdir -p "$BACKUP_DIR"
+trap restore_resources EXIT
+
+shopt -s nullglob
+EXISTING_JSONS=(F1/Resources/*.json)
+if (( ${#EXISTING_JSONS[@]} > 0 )); then
+  mv "${EXISTING_JSONS[@]}" "$BACKUP_DIR/"
+fi
+shopt -u nullglob
+
+MATCHING_JSON="$("$PYTHON_EXEC" - "$BACKUP_DIR" "$TRACK_LOWER" "$YEAR" <<'PY'
+import json, os, sys
+
+backup_dir, query, year = sys.argv[1], sys.argv[2], sys.argv[3]
+files = sorted(f for f in os.listdir(backup_dir) if f.endswith(".json"))
+
+for exact in (f"{query}_{year}.json", f"{query}_2026.json", f"{query}.json"):
+    if exact in files:
+        print(os.path.join(backup_dir, exact))
+        sys.exit(0)
+
+for f in files:
+    if query in f.lower():
+        print(os.path.join(backup_dir, f))
+        sys.exit(0)
+
+for f in files:
+    path = os.path.join(backup_dir, f)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            race = json.load(fh).get("race", {})
+    except Exception:
+        continue
+    if any(query in str(race.get(k, "")).lower() for k in ("name", "track", "country")):
+        print(path)
+        sys.exit(0)
+PY
+)"
+
+if [[ -z "$MATCHING_JSON" || ! -f "$MATCHING_JSON" ]]; then
+  echo "Error: Could not find any JSON dataset matching '$TRACK_NAME' in F1/Resources/." >&2
+  exit 1
 fi
 
-if [[ -n "$MATCHING_JSON" && -f "$MATCHING_JSON" ]]; then
-    echo "    Found matching dataset: $(basename "$MATCHING_JSON")"
-    cp "$MATCHING_JSON" F1/Resources/
-else
-    echo "Error: Could not find any JSON dataset matching '$TRACK_NAME' in resources."
-    # Restore whatever we moved
-    mv ./Resources_Backup/*.json F1/Resources/ 2>/dev/null || true
-    rmdir ./Resources_Backup 2>/dev/null || true
-    exit 1
-fi
+echo "    Using dataset: $(basename "$MATCHING_JSON")"
+cp "$MATCHING_JSON" F1/Resources/
 
-echo "==> 2. Cleaning up old installation: $INSTALL_PATH"
+echo "==> Removing old installation: $INSTALL_PATH"
 sudo rm -rf "$INSTALL_PATH"
 
-echo "==> 3. Killing active screen saver processes..."
+echo "==> Stopping active screen saver processes..."
 killall -9 legacyScreenSaver 2>/dev/null || true
 killall -9 ScreenSaverEngine 2>/dev/null || true
 
-echo "==> 4. Building and packaging: $SAVER_DISPLAY_NAME"
+echo "==> Building and packaging: $SAVER_PRODUCT"
 ./build_fresh_pkg.sh \
-    --product-name "F1_$TRACK_NAME" \
-    --identifier "$IDENTIFIER" \
-    --pkg-name "$PKG_NAME" \
-    --non-interactive
+  --product-name "$SAVER_PRODUCT" \
+  --identifier "$IDENTIFIER" \
+  --pkg-name "$PKG_NAME" \
+  --non-interactive
 
-echo "==> 5. Installing package..."
+echo "==> Installing package..."
 xattr -d com.apple.quarantine "$PKG_NAME" 2>/dev/null || true
 sudo installer -pkg "$PKG_NAME" -target /
 
-echo "==> 6. Clearing security attributes..."
+echo "==> Clearing security attributes..."
 sudo xattr -cr "$INSTALL_PATH"
 
-# Restore all JSONs
-mv ./Resources_Backup/*.json F1/Resources/ 2>/dev/null || true
-rmdir ./Resources_Backup
-
-echo "==> Done! '$SAVER_DISPLAY_NAME' has been installed."
-echo "You can now find it in System Settings alongside other versions."
+echo "==> Done! '$SAVER_PRODUCT' has been installed."
+echo "    You can now select it in System Preferences -> Desktop & Screen Saver -> Screen Saver."
