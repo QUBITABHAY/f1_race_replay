@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		BD1615CC2F781A9A002739A5 /* F1.saver */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = F1.saver; sourceTree = BUILT_PRODUCTS_DIR; };
+		BD1615CC2F781A9A002739A5 /* RaceReplay.saver */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RaceReplay.saver; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -40,7 +40,7 @@
 		BD1615CD2F781A9A002739A5 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				BD1615CC2F781A9A002739A5 /* F1.saver */,
+				BD1615CC2F781A9A002739A5 /* RaceReplay.saver */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -77,8 +77,8 @@
 			name = F1;
 			packageProductDependencies = (
 			);
-			productName = f1;
-			productReference = BD1615CC2F781A9A002739A5 /* F1.saver */;
+			productName = RaceReplay;
+			productReference = BD1615CC2F781A9A002739A5 /* RaceReplay.saver */;
 			productType = "com.apple.product-type.bundle";
 		};
 /* End PBXNativeTarget section */
@@ -266,15 +266,15 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = F1;
-				DEVELOPMENT_TEAM = 7S2PDVH8P4;
+				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "F1 Replay";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_CFBundleDisplayName = "Race Replay";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Abhay Pratap Yadav. Licensed under the MIT License.";
 				INFOPLIST_KEY_NSPrincipalClass = "$(PRODUCT_MODULE_NAME).F1";
 				INSTALL_PATH = "$(HOME)/Library/Screen Savers";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = qubitabhay.f1;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.qubitabhay.f1;
+				PRODUCT_NAME = RaceReplay;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -293,15 +293,15 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = F1;
-				DEVELOPMENT_TEAM = 7S2PDVH8P4;
+				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "F1 Replay";
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_CFBundleDisplayName = "Race Replay";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Abhay Pratap Yadav. Licensed under the MIT License.";
 				INFOPLIST_KEY_NSPrincipalClass = "$(PRODUCT_MODULE_NAME).F1";
 				INSTALL_PATH = "$(HOME)/Library/Screen Savers";
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = qubitabhay.f1;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.qubitabhay.f1;
+				PRODUCT_NAME = RaceReplay;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 6.0;
