@@ -1,0 +1,138 @@
+name: F1 Race Replay CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  data-fetch:
+    name: Data Fetch & Telemetry Tests
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Validate workflow YAML
+        run: |
+          ruby -e 'require "yaml"; YAML.load_file(".github/workflows/ci.yml"); puts "OK: .github/workflows/ci.yml"'
+
+      - name: Fetch default 2026 Singapore race telemetry
+        run: uv run fetch_f1_data.py
+
+      - name: Run live and offline data-fetch unit tests
+        env:
+          F1_REQUIRE_LIVE: "1"
+        run: uv run python3 -m unittest tests.test_fetch_f1_data -v
+
+      - name: Verify F1/Resources/singapore_2026.json is non-empty valid JSON
+        run: |
+          uv run python3 -c '
+          import json, os
+          path = "F1/Resources/singapore_2026.json"
+          assert os.path.isfile(path) and os.path.getsize(path) > 0, f"Missing or empty {path}"
+          with open(path, "r", encoding="utf-8") as f:
+              data = json.load(f)
+          for key in ("race", "drivers", "track", "frames"):
+              assert data.get(key), f"Missing or empty key: {key}"
+          frame_count = len(data["frames"])
+          print(f"Verified {path}: {os.path.getsize(path)} bytes, {frame_count} frames")
+          '
+
+      - name: Upload race telemetry dataset
+        uses: actions/upload-artifact@v4
+        with:
+          name: singapore-2026-dataset
+          path: F1/Resources/singapore_2026.json
+          if-no-files-found: error
+
+  pkg-build:
+    name: Package Compilation (.pkg)
+    runs-on: macos-latest
+    needs: data-fetch
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Download race telemetry dataset
+        uses: actions/download-artifact@v4
+        with:
+          name: singapore-2026-dataset
+
+      - name: Run .pkg compilation unit tests
+        env:
+          F1_TEST_DATASET: singapore_2026.json
+        run: uv run python3 -m unittest tests.test_pkg_build -v
+
+      - name: Build RaceReplay_CI.pkg with bundled telemetry dataset
+        run: |
+          set -euo pipefail
+          trap 'rm -f F1/Resources/singapore_2026.json' EXIT
+          cp singapore_2026.json F1/Resources/singapore_2026.json
+          ./build_fresh_pkg.sh \
+            --product-name "RaceReplay" \
+            --identifier "com.qubitabhay.f1" \
+            --pkg-name "RaceReplay_CI.pkg" \
+            --install-location "$HOME/Library/Screen Savers" \
+            --non-interactive
+          test -s RaceReplay_CI.pkg
+
+      - name: Upload compiled installer package
+        uses: actions/upload-artifact@v4
+        with:
+          name: race-replay-ci-pkg
+          path: RaceReplay_CI.pkg
+          if-no-files-found: error
+
+  runtime-simulation:
+    name: Screen Saver Runtime Simulation
+    runs-on: macos-latest
+    needs: pkg-build
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv and Python 3.11
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+          enable-cache: true
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Download compiled installer package
+        uses: actions/download-artifact@v4
+        with:
+          name: race-replay-ci-pkg
+
+      - name: Run screen saver runtime simulation tests
+        env:
+          F1_TEST_PKG: RaceReplay_CI.pkg
+        run: uv run python3 -m unittest tests.test_screensaver_runtime -v
